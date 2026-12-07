@@ -20,7 +20,7 @@ export async function tratarRest(req, contexto) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const url = new URL(req.url);
   const sub = url.pathname.slice(BASE.length).replace(/\/$/, '') || '/';
-  if (req.method === 'GET' && sub === '/openapi.json') return json(openapi, 200, { 'Cache-Control': 'public, max-age=3600' });
+  if (req.method === 'GET' && sub === '/openapi.json') return json(openapi, 200, { 'Cache-Control': 'private, no-cache' });
   if (req.method === 'GET' && sub === '/') return Response.redirect('https://transformai.app.br/api/#comexstat', 302);
 
   const rota = ROTAS[`${req.method} ${sub}`];
