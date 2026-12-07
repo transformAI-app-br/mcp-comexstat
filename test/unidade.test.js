@@ -326,6 +326,7 @@ test('REST: mesma ferramenta, OpenAPI servido e erros com status', async () => {
   assert.equal(ok.status, 200);
   assert.equal((await ok.json()).totais.fob_usd, 450);
   const spec = await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/openapi.json'));
+  assert.equal(spec.headers.get('Cache-Control'), 'private, no-cache');
   assert.equal((await spec.json()).openapi, '3.1.0');
   const ruim = await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/comercio', { method: 'POST', body: JSON.stringify({ fluxo: 'x' }) }));
   assert.equal(ruim.status, 400);
