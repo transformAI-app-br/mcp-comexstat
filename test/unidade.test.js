@@ -334,3 +334,172 @@ test('REST: mesma ferramenta, OpenAPI servido e erros com status', async () => {
   assert.equal((await at.json()).dados_gerais.ultimo_mes, '2026-10');
   assert.equal((await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/nada'))).status, 404);
 });
+
+test('cache + procedência: virada de edição do MDIC invalida o cache de dados e falha em vez de misturar edições', async (t) => {
+  let edicao = { updated: '2026-11-06', year: '2026', monthNumber: '10' };
+  let fob = '1000';
+  let falharDados = false;
+  let chamadasDados = 0;
+  const { cliente, avancar } = ambienteCache(t, async (url) => {
+    const caminho = new URL(url).pathname;
+    if (caminho.endsWith('/dates/updated')) return Response.json({ success: true, data: edicao });
+    chamadasDados += 1;
+    if (falharDados) return new Response(null, { status: 503 });
+    return Response.json({ success: true, data: { list: [{ year: '2026', country: 'China', metricFOB: fob, metricKG: '50' }] } });
+  });
+  const app = criarApp({ cliente });
+
+  const primeira = (await chamarFerramenta(app, 'consultar_comercio', CONSULTA)).structuredContent;
+  assert.equal(primeira.totais.fob_usd, 1000);
+  assert.equal(primeira.procedencia.dados_atualizados_em, '2026-11-06');
+  assert.equal(primeira.procedencia.ultimo_mes_disponivel, '2026-10');
+  assert.equal(primeira.procedencia.consultado_em, DATA_INICIAL);
+  assert.equal(chamadasDados, 1);
+
+  // Após 2 h (antes das 6 h do TTL de dados), o MDIC publica nova edição.
+  avancar(2 * HORA);
+  edicao = { updated: '2026-12-04', year: '2026', monthNumber: '11' };
+  fob = '1100';
+  const segunda = (await chamarFerramenta(app, 'consultar_comercio', CONSULTA)).structuredContent;
+  assert.equal(segunda.totais.fob_usd, 1100);
+  assert.equal(segunda.procedencia.dados_atualizados_em, '2026-12-04');
+  assert.equal(segunda.procedencia.ultimo_mes_disponivel, '2026-11');
+  assert.equal(segunda.procedencia.consultado_em, new Date(Date.parse(DATA_INICIAL) + 2 * HORA).toISOString());
+  assert.equal(chamadasDados, 2);
+
+  // Queda no meio: edição nova publicada, mas consulta de dados retorna 503 -> não mistura edição velha com data nova.
+  avancar(2 * HORA);
+  edicao = { updated: '2027-01-05', year: '2026', monthNumber: '12' };
+  falharDados = true;
+  const erro = await chamarFerramenta(app, 'consultar_comercio', CONSULTA);
+  assert.equal(erro.isError, true);
+  assert.match(erro.content[0].text, /503/);
+  assert.equal(chamadasDados, 3);
+});
+
+test('cache + procedência: consultar_municipios também amarra o cache à edição do MDIC', async (t) => {
+  let edicao = { updated: '2026-11-06', year: '2026', monthNumber: '10' };
+  let fob = '500';
+  let chamadasDados = 0;
+  const { cliente, avancar } = ambienteCache(t, async (url) => {
+    const caminho = new URL(url).pathname;
+    if (caminho.endsWith('/dates/updated')) return Response.json({ success: true, data: edicao });
+    chamadasDados += 1;
+    return Response.json({ success: true, data: { list: [{ year: '2026', noMunMinsgUf: 'Varginha - MG', metricFOB: fob, metricKG: '10' }] } });
+  });
+  const app = criarApp({ cliente });
+
+  const primeira = (await chamarFerramenta(app, 'consultar_municipios', CONSULTA)).structuredContent;
+  assert.equal(primeira.totais.fob_usd, 500);
+  assert.equal(primeira.procedencia.dados_atualizados_em, '2026-11-06');
+
+  avancar(2 * HORA);
+  edicao = { updated: '2026-12-04', year: '2026', monthNumber: '11' };
+  fob = '750';
+  const segunda = (await chamarFerramenta(app, 'consultar_municipios', CONSULTA)).structuredContent;
+  assert.equal(segunda.totais.fob_usd, 750);
+  assert.equal(segunda.procedencia.dados_atualizados_em, '2026-12-04');
+  assert.equal(segunda.procedencia.ultimo_mes_disponivel, '2026-11');
+  assert.equal(segunda.procedencia.consultado_em, new Date(Date.parse(DATA_INICIAL) + 2 * HORA).toISOString());
+  assert.equal(chamadasDados, 2);
+});
+
+test('cache + procedência: consultado_em preserva o instante real de obtenção em cache hit e cópia vencida', async (t) => {
+  const respostas = clienteFalso();
+  let indisponivel = false;
+  let chamadasDados = 0;
+  const { cliente, avancar } = ambienteCache(t, async (url, { body }) => {
+    const caminho = new URL(url).pathname;
+    if (body) chamadasDados += 1;
+    if (indisponivel) return new Response(null, { status: 503 });
+    return Response.json(await respostas.obter(caminho));
+  });
+  const app = criarApp({ cliente });
+
+  const t0 = (await chamarFerramenta(app, 'consultar_comercio', CONSULTA)).structuredContent;
+  assert.equal(t0.procedencia.consultado_em, DATA_INICIAL);
+  assert.equal(chamadasDados, 1);
+
+  // Cache hit após 2 h com mesma edição: preserva o instante original de obtenção.
+  avancar(2 * HORA);
+  const t2 = (await chamarFerramenta(app, 'consultar_comercio', CONSULTA)).structuredContent;
+  assert.equal(t2.procedencia.consultado_em, DATA_INICIAL);
+  assert.equal(chamadasDados, 1);
+
+  // Após 6 h com fonte fora do ar: usa cópia vencida e mantém o instante original de obtenção.
+  avancar(4 * HORA);
+  indisponivel = true;
+  const t6 = (await chamarFerramenta(app, 'consultar_comercio', CONSULTA)).structuredContent;
+  assert.equal(t6.procedencia.consultado_em, DATA_INICIAL);
+  assert.equal(chamadasDados, 2);
+
+  // Quando a fonte volta em t = 7 h, renova e atualiza consultado_em para o novo instante real.
+  avancar(HORA);
+  indisponivel = false;
+  const t7 = (await chamarFerramenta(app, 'consultar_comercio', CONSULTA)).structuredContent;
+  assert.equal(t7.procedencia.consultado_em, new Date(Date.parse(DATA_INICIAL) + 7 * HORA).toISOString());
+  assert.equal(chamadasDados, 3);
+});
+
+test('cache: deduplicação e ordenação de filtros, detalhes e métricas acertam a mesma entrada', async (t) => {
+  const respostas = clienteFalso();
+  let chamadasGeneral = 0;
+  let chamadasCities = 0;
+  const { cliente, avancar } = ambienteCache(t, async (url) => {
+    const caminho = new URL(url).pathname;
+    if (caminho === '/general') chamadasGeneral += 1;
+    if (caminho === '/cities') chamadasCities += 1;
+    return Response.json(await respostas.obter(caminho));
+  });
+  const app = criarApp({ cliente });
+
+  const c1 = (await chamarFerramenta(app, 'consultar_comercio', {
+    ...CONSULTA,
+    uf: ['MG', 'SP'],
+    sh4: ['0901', '2601'],
+    detalhar_por: ['pais', 'uf'],
+    metricas: ['fob', 'kg'],
+  })).structuredContent;
+  avancar(10 * 60_000);
+  const c2 = (await chamarFerramenta(app, 'consultar_comercio', {
+    ...CONSULTA,
+    uf: ['sp', 'MG', 'mg'],
+    sh4: ['2601', '0901', '0901'],
+    detalhar_por: ['uf', 'pais', 'pais'],
+    metricas: ['kg', 'fob', 'fob'],
+  })).structuredContent;
+  assert.equal(chamadasGeneral, 1);
+  assert.equal(c2.procedencia.consultado_em, c1.procedencia.consultado_em);
+  assert.equal(c2.procedencia.traducoes.length, 2, 'UFs duplicadas não duplicam traduções');
+
+  const m1 = (await chamarFerramenta(app, 'consultar_municipios', {
+    ...CONSULTA,
+    municipio_ibge: ['3550308', '3170701'],
+    uf: ['MG', 'SP'],
+    detalhar_por: ['uf', 'pais'],
+    metricas: ['fob', 'kg'],
+  })).structuredContent;
+  avancar(10 * 60_000);
+  const m2 = (await chamarFerramenta(app, 'consultar_municipios', {
+    ...CONSULTA,
+    municipio_ibge: ['3170701', '3550308', '3550308'],
+    uf: ['sp', 'MG', 'mg'],
+    detalhar_por: ['pais', 'uf', 'uf'],
+    metricas: ['kg', 'fob'],
+  })).structuredContent;
+  assert.equal(chamadasCities, 1);
+  assert.equal(m2.procedencia.consultado_em, m1.procedencia.consultado_em);
+  assert.equal(m2.procedencia.traducoes.length, 3, '1 município traduzido (SP) + 2 UFs sem duplicatas');
+
+  const m3 = (await chamarFerramenta(app, 'consultar_municipios', {
+    ...CONSULTA,
+    metricas: ['fob'],
+  })).structuredContent;
+  avancar(10 * 60_000);
+  const m4 = (await chamarFerramenta(app, 'consultar_municipios', {
+    ...CONSULTA,
+    metricas: ['fob', 'fob'],
+  })).structuredContent;
+  assert.equal(chamadasCities, 2);
+  assert.equal(m4.procedencia.consultado_em, m3.procedencia.consultado_em);
+});

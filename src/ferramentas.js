@@ -78,12 +78,31 @@ function resumir(linhas, args) {
   return saida;
 }
 
+const compararTexto = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const listaUnica = (valores) => [...new Set(valores)];
+const listaCanonica = (valores) => listaUnica(valores).sort(compararTexto);
+
+function chaveConsulta(corpo, atualizacao) {
+  return {
+    edicao: `${atualizacao.atualizado_em}|${atualizacao.ultimo_mes}`,
+    flow: corpo.flow,
+    monthDetail: corpo.monthDetail,
+    period: { from: corpo.period.from, to: corpo.period.to },
+    filters: corpo.filters
+      .map(({ filter, values }) => ({ filter, values: listaCanonica(values) }))
+      .filter(({ values }) => values.length > 0)
+      .sort((a, b) => compararTexto(a.filter, b.filter)),
+    details: listaCanonica(corpo.details),
+    metrics: listaCanonica(corpo.metrics),
+  };
+}
+
 function conferirPeriodo({ de, ate }) {
   if (de > ate) throw new ErroEntrada(`O mês inicial (${de}) é depois do final (${ate}).`);
 }
 
 function metricasDe(args, permitidas) {
-  const pedidas = args.metricas?.length ? args.metricas : ['fob', 'kg'];
+  const pedidas = args.metricas?.length ? listaUnica(args.metricas) : ['fob', 'kg'];
   for (const m of pedidas) {
     if (!permitidas.includes(m)) throw new ErroEntrada(`Métrica "${m}" não existe nesta consulta.`);
     if (SO_IMPORTACAO.includes(m) && args.fluxo !== 'importacao') throw new ErroEntrada(`A métrica "${m}" só existe na importação.`);
@@ -97,13 +116,13 @@ async function atualizacaoDe(cliente, base) {
 }
 
 // A consulta exata à API oficial vai sempre (é o que permite refazer o número); o resto, só no completo.
-function procedencia({ caminho, corpo, atualizacao, traducoes = [], observacoes = [] }, args) {
+function procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes = [], observacoes = [] }, args) {
   const base = {
     fonte: FONTE,
     consulta: { endpoint: `POST ${API}${caminho}`, corpo },
     dados_atualizados_em: atualizacao.atualizado_em,
     ultimo_mes_disponivel: atualizacao.ultimo_mes,
-    consultado_em: new Date().toISOString(),
+    consultado_em: consultadoEm ?? new Date(Date.now()).toISOString(),
     ...(traducoes.length ? { traducoes } : {}),
     observacoes,
   };
@@ -112,8 +131,7 @@ function procedencia({ caminho, corpo, atualizacao, traducoes = [], observacoes 
 }
 
 function filtrosUf(siglas, traducoes) {
-  return siglas.map((s) => {
-    const sigla = s.toUpperCase();
+  return listaUnica(siglas.map((s) => s.toUpperCase())).map((sigla) => {
     const comex = ufParaComex(sigla);
     traducoes.push({ campo: 'uf', de: `${sigla} (IBGE ${UF[sigla].ibge})`, para: `state ${comex} (código do Comex Stat)` });
     return comex;
@@ -174,7 +192,7 @@ const executores = {
     conferirPeriodo(args);
     const traducoes = [];
     const filtros = [];
-    const adiciona = (filter, values) => values?.length && filtros.push({ filter, values });
+    const adiciona = (filter, values) => values?.length && filtros.push({ filter, values: listaUnica(values) });
     adiciona('ncm', args.ncm);
     adiciona('subHeading', args.sh6);
     adiciona('heading', args.sh4);
@@ -189,23 +207,29 @@ const executores = {
       monthDetail: Boolean(args.por_mes),
       period: { from: args.de, to: args.ate },
       filters: filtros,
-      details: (args.detalhar_por ?? []).map((d) => DETALHE_GERAL[d]),
+      details: listaUnica(args.detalhar_por ?? []).map((d) => DETALHE_GERAL[d]),
       metrics: metricasDe(args, Object.keys(METRICA)),
     };
     const caminho = '/general?language=pt';
-    const [r, atualizacao] = await Promise.all([cliente.obter(caminho, { corpo }), atualizacaoDe(cliente, 'general')]);
+    const atualizacao = await atualizacaoDe(cliente, 'general');
+    let consultadoEm;
+    const r = await cliente.obter(caminho, {
+      corpo,
+      chaveCache: chaveConsulta(corpo, atualizacao),
+      aoObter: (instante) => { consultadoEm = instante; },
+    });
     const observacoes = ['Valores em dólares americanos (US$), sem correção pela inflação.'];
     if (args.uf?.length) observacoes.push('UF do produto: de origem na exportação e de destino na importação.');
-    return { ...resumir(r.data.list.map(normalizarLinha), args), procedencia: procedencia({ caminho, corpo, atualizacao, traducoes, observacoes }, args) };
+    return { ...resumir(r.data.list.map(normalizarLinha), args), procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) };
   },
 
   async consultar_municipios(args, { cliente }) {
     conferirPeriodo(args);
     const traducoes = [];
     const filtros = [];
-    const adiciona = (filter, values) => values?.length && filtros.push({ filter, values });
+    const adiciona = (filter, values) => values?.length && filtros.push({ filter, values: listaUnica(values) });
     if (args.municipio_ibge?.length) {
-      adiciona('city', args.municipio_ibge.map((c) => {
+      adiciona('city', listaUnica(args.municipio_ibge).map((c) => {
         const comex = municipioIbgeParaComex(c);
         if (comex !== c) traducoes.push({ campo: 'municipio_ibge', de: `${c} (IBGE)`, para: `city ${comex} (código do Comex Stat)` });
         return comex;
@@ -221,15 +245,20 @@ const executores = {
       monthDetail: Boolean(args.por_mes),
       period: { from: args.de, to: args.ate },
       filters: filtros,
-      details: (args.detalhar_por ?? []).map((d) => DETALHE_MUNICIPIO[d]),
+      details: listaUnica(args.detalhar_por ?? []).map((d) => DETALHE_MUNICIPIO[d]),
       metrics: metricasDe(args, ['fob', 'kg']),
     };
     const caminho = '/cities?language=pt';
-    const [r, atualizacao, cidades] = await Promise.all([
-      cliente.obter(caminho, { corpo }),
+    const [atualizacao, cidades] = await Promise.all([
       atualizacaoDe(cliente, 'cities'),
       (args.detalhar_por ?? []).includes('municipio') ? cidadesPorNome(cliente) : null,
     ]);
+    let consultadoEm;
+    const r = await cliente.obter(caminho, {
+      corpo,
+      chaveCache: chaveConsulta(corpo, atualizacao),
+      aoObter: (instante) => { consultadoEm = instante; },
+    });
     const linhas = r.data.list.map((l) => {
       const n = normalizarLinha(l);
       if (cidades && n.municipio) n.municipio_ibge = cidades.get(n.municipio) ?? null;
@@ -239,7 +268,7 @@ const executores = {
       'O município é o do declarante da operação, não necessariamente o do produtor ou do comprador.',
       'Valores em dólares americanos (US$), sem correção pela inflação.',
     ];
-    return { ...resumir(linhas, args), procedencia: procedencia({ caminho, corpo, atualizacao, traducoes, observacoes }, args) };
+    return { ...resumir(linhas, args), procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) };
   },
 };
 
@@ -252,7 +281,10 @@ export async function executar(nome, args, contexto) {
     const observacoes = [];
     const cliente = { obter: (caminho, opcoes) => contexto.cliente.obter(caminho, {
       ...opcoes,
-      aoUsarCopia: (armazenadaEm) => observacoes.push(`O serviço do Comex Stat não respondeu com sucesso à requisição ${caminho}. Esta parte da resposta usa a cópia armazenada em ${armazenadaEm} (UTC).`),
+      aoUsarCopia: (armazenadaEm) => {
+        opcoes?.aoUsarCopia?.(armazenadaEm);
+        observacoes.push(`O serviço do Comex Stat não respondeu com sucesso à requisição ${caminho}. Esta parte da resposta usa a cópia armazenada em ${armazenadaEm} (UTC).`);
+      },
     }) };
     const resultado = await executores[nome](validos, { ...contexto, cliente });
     if (observacoes.length) {
