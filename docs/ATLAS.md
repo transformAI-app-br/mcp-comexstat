@@ -6,6 +6,13 @@ Base Git: `origin/main` (`87efabcc96f51c1080dba4524cb84ab0f01b32d4`) · Versão:
 
 Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatísticas oficiais de comércio exterior do Brasil (Comex Stat / MDIC) em MCP Streamable HTTP (/mcp/comexstat) e API REST (/api/v1/comexstat), com tradução de códigos IBGE, descoberta progressiva, cache de contingência de 30 dias e procedência em cada resposta.
 
+### Consumidores registrados
+
+- **Agente do Agro (`transformai-agente`, produto `cafe` / `ChatCafe` via `fila:FILA`)**: consome `https://transformai.app.br/mcp/comexstat` pela variável `MCP_COMEXSTAT_URL` configurada em `transformai-agente` (`wrangler.jsonc`, linha 11) e declarada na lista de fontes do produto `cafe` (`src/produtos/cafe/index.js`, linha 20; orientação de uso em `src/produtos/cafe/prompt.js`, linha 48).
+- **Landing (`transformai.app.br`, repositório `Landing-page-transformai`)**: consome `GET /api/v1/comexstat/openapi.json` na página pública de API (`/api/`, arquivo `api/index.html`) e publica a especificação `TAI-BP-002` em `/blueprints/comercio-exterior-comexstat` (`README.md:14` (`TAI-BP-002`), `src/ferramentas.js:11` (`const ESPECIFICACAO =`), `openapi.json:19` (`comercio-exterior-comexstat`)).
+- **Painel (`transformai-painel`)**: registra a aplicação `comexstat` (`Comércio Exterior`) no Changelog da plataforma (arquivo `src/changelog.js`, linha 14).
+- **Clientes MCP e HTTP externos (serviço público sem autenticação)**: anunciado no manifesto de registro oficial MCP como `br.app.transformai/comexstat` sob transporte `streamable-http` (`server.json:2` (`"name": "br.app.transformai/comexstat"`), `server.json:13` (`"streamable-http"`)), acessível por clientes MCP (como Claude e ChatGPT) e clientes REST (`README.md:3` (`Claude, ChatGPT`), `README.md:11` (`/mcp/comexstat`), `README.md:12` (`/api/v1/comexstat`)).
+
 ### Arquitetura
 
 - Entrada única em src/index.js roteia /mcp/comexstat para o servidor JSON-RPC 2.0 sem estado (src/mcp.js) e /api/v1/comexstat/* para a API REST (src/rest.js).
@@ -194,7 +201,7 @@ Contagens medidas diretamente nos blobs de `HEAD` (`git show HEAD:<arquivo>`) em
 - **Saídas**: Regras de exclusão para node_modules/ e .wrangler/
 - **Dependências (imports)**: nenhum import
 - **O que faz**: Impede o versionamento de dependências locais e do estado temporário do Cloudflare Wrangler.
-- **Por quê**: Commit e36ec9d ("MCP e API do Comex Stat no ar (0.1.0)"): isola artefatos locais do Worker.
+- **Por quê**: Adicionado no commit e36ec9d ("MCP e API do Comex Stat no ar (0.1.0)"); motivo não registrado explicitamente no histórico (exclui node_modules/ e .wrangler/ da árvore Git).
 - **Símbolos verificados**: `.gitignore:1` (`node_modules/`), `.gitignore:2` (`.wrangler/`)
 
 ### `LICENSE`
@@ -239,7 +246,7 @@ Contagens medidas diretamente nos blobs de `HEAD` (`git show HEAD:<arquivo>`) em
 - **Saídas**: Versão 0.2.0, licença Apache-2.0 e 4 scripts npm (openapi, test, test:ao-vivo, deploy)
 - **Dependências (imports)**: nenhum import
 - **O que faz**: Declara o projeto como módulo ES privado sem dependências npm instaladas e define os scripts de geração do OpenAPI, testes unitários/ao vivo e deploy via npx wrangler@4.166.0.
-- **Por quê**: Commits e36ec9d (configuração inicial) e abde50c / PR #1 (versão 0.2.0): padroniza execução local e publicação do Worker.
+- **Por quê**: Commits e36ec9d (configuração inicial) e abde50c / PR #1 (versão 0.2.0): padroniza execução local e publicação do Worker; fixação exata na versão wrangler@4.166.0 tem motivo não registrado no histórico.
 - **Símbolos verificados**: `package.json:3` (`"version": "0.2.0"`), `package.json:9` (`"openapi"`), `package.json:10` (`"test"`), `package.json:11` (`"test:ao-vivo"`), `package.json:12` (`"deploy"`)
 
 ### `scripts/gerar-openapi.mjs`
@@ -311,7 +318,7 @@ Contagens medidas diretamente nos blobs de `HEAD` (`git show HEAD:<arquivo>`) em
 - **Saídas**: Respostas JSON formatadas com CORS (200/400/404/502), preflight 204 e redirecionamento 302 na raiz
 - **Dependências (imports)**: `../openapi.json`, `./ferramentas.js`, `./mcp.js`
 - **O que faz**: Mapeia 5 rotas REST às mesmas ferramentas do MCP (GET /atualizacao, GET /produtos, GET /paises, POST /comercio, POST /municipios), serve GET /openapi.json com Cache-Control: private, no-cache, redireciona GET / para a documentação e converte erros de entrada em 400 e de fonte em 502.
-- **Por quê**: Comentário src/rest.js:1, commits e36ec9d (paridade REST com MCP), abde50c / PR #1 (query param detalhe em /produtos) e fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache em /openapi.json conforme docs/arquitetura/cache.md §1).
+- **Por quê**: Comentário src/rest.js:1, commits e36ec9d (paridade REST com MCP), abde50c / PR #1 (query param detalhe em /produtos) e fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache em /openapi.json).
 - **Símbolos verificados**: `src/rest.js:6` (`const BASE = '/api/v1/comexstat'`), `src/rest.js:7` (`const ROTAS = {`), `src/rest.js:15` (`function json(`), `src/rest.js:19` (`export async function tratarRest(`), `src/rest.js:23` (`'Cache-Control': 'private, no-cache'`)
 
 ### `src/validacao.js`
@@ -347,7 +354,7 @@ Contagens medidas diretamente nos blobs de `HEAD` (`git show HEAD:<arquivo>`) em
 - **Saídas**: Definição de entrypoint src/index.js, compatibility_date 2026-10-23, rotas de produção e observabilidade
 - **Dependências (imports)**: nenhum import
 - **O que faz**: Configura o Worker sem workers_dev nem preview_urls, publica rotas transformai.app.br/mcp/comexstat* e transformai.app.br/api/v1/comexstat* na zona transformai.app.br e habilita observability sem bindings de banco ou segredos.
-- **Por quê**: Comentários wrangler.jsonc:1-2 e commit e36ec9d: publica MCP e API REST no domínio oficial sem expor URLs workers.dev nem armazenar estado persistente fora da Cache API.
+- **Por quê**: Comentários wrangler.jsonc:1-2 e commit e36ec9d: publica MCP e API REST no domínio oficial sem segredos nem bancos; motivo não registrado no histórico para a data exata compatibility_date 2026-10-23 e para a habilitação de observability.
 - **Símbolos verificados**: `wrangler.jsonc:4` (`"name": "transformai-mcp-comexstat"`), `wrangler.jsonc:5` (`"main": "src/index.js"`), `wrangler.jsonc:6` (`"compatibility_date": "2026-10-23"`), `wrangler.jsonc:10` (`transformai.app.br/mcp/comexstat*`), `wrangler.jsonc:11` (`transformai.app.br/api/v1/comexstat*`)
 
 ## 4. Changelog completo (`git log HEAD`)

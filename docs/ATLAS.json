@@ -16,6 +16,83 @@
   },
   "visao_geral": {
     "resumo": "Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatísticas oficiais de comércio exterior do Brasil (Comex Stat / MDIC) em MCP Streamable HTTP (/mcp/comexstat) e API REST (/api/v1/comexstat), com tradução de códigos IBGE, descoberta progressiva, cache de contingência de 30 dias e procedência em cada resposta.",
+    "consumidores_registrados": [
+      {
+        "consumidor": "Agente do Agro (transformai-agente, produto cafe / ChatCafe via fila:FILA)",
+        "protocolo": "MCP Streamable HTTP (/mcp/comexstat)",
+        "descricao": "Consome https://transformai.app.br/mcp/comexstat via variável MCP_COMEXSTAT_URL configurada em transformai-agente (wrangler.jsonc, linha 11) e declarada na lista de fontes do produto cafe (src/produtos/cafe/index.js, linha 20; orientação de uso em src/produtos/cafe/prompt.js, linha 48).",
+        "evidencia_externa": "transformai-agente (wrangler.jsonc, src/produtos/cafe/index.js, src/produtos/cafe/prompt.js)"
+      },
+      {
+        "consumidor": "Landing (transformai.app.br, repositório Landing-page-transformai)",
+        "protocolo": "REST / OpenAPI 3.1 (/api/v1/comexstat/openapi.json)",
+        "descricao": "Consome GET /api/v1/comexstat/openapi.json na página pública /api/ (arquivo api/index.html) e publica a especificação TAI-BP-002 em /blueprints/comercio-exterior-comexstat.",
+        "evidencia_externa": "Landing-page-transformai (api/index.html, blueprints/comercio-exterior-comexstat.html)",
+        "origens": [
+          {
+            "arquivo": "README.md",
+            "linha": 14,
+            "simbolo": "TAI-BP-002",
+            "referencia": "README.md:14"
+          },
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 11,
+            "simbolo": "const ESPECIFICACAO =",
+            "referencia": "src/ferramentas.js:11"
+          },
+          {
+            "arquivo": "openapi.json",
+            "linha": 19,
+            "simbolo": "comercio-exterior-comexstat",
+            "referencia": "openapi.json:19"
+          }
+        ]
+      },
+      {
+        "consumidor": "Painel (transformai-painel)",
+        "protocolo": "Registro de Changelog (identificador comexstat)",
+        "descricao": "Registra a aplicação comexstat (Comércio Exterior) no Changelog da plataforma (arquivo src/changelog.js, linha 14).",
+        "evidencia_externa": "transformai-painel (src/changelog.js)"
+      },
+      {
+        "consumidor": "Clientes MCP e HTTP externos (serviço público sem autenticação)",
+        "protocolo": "MCP Streamable HTTP e API REST",
+        "descricao": "Anunciado no manifesto de registro oficial MCP como br.app.transformai/comexstat sob transporte streamable-http em https://transformai.app.br/mcp/comexstat, acessível por clientes MCP (como Claude e ChatGPT) e clientes REST.",
+        "origens": [
+          {
+            "arquivo": "server.json",
+            "linha": 2,
+            "simbolo": "\"name\": \"br.app.transformai/comexstat\"",
+            "referencia": "server.json:2"
+          },
+          {
+            "arquivo": "server.json",
+            "linha": 13,
+            "simbolo": "\"streamable-http\"",
+            "referencia": "server.json:13"
+          },
+          {
+            "arquivo": "README.md",
+            "linha": 3,
+            "simbolo": "Claude, ChatGPT",
+            "referencia": "README.md:3"
+          },
+          {
+            "arquivo": "README.md",
+            "linha": 11,
+            "simbolo": "/mcp/comexstat",
+            "referencia": "README.md:11"
+          },
+          {
+            "arquivo": "README.md",
+            "linha": 12,
+            "simbolo": "/api/v1/comexstat",
+            "referencia": "README.md:12"
+          }
+        ]
+      }
+    ],
     "arquitetura": [
       "Entrada única em src/index.js roteia /mcp/comexstat para o servidor JSON-RPC 2.0 sem estado (src/mcp.js) e /api/v1/comexstat/* para a API REST (src/rest.js).",
       "Ambos os protocolos chamam executar() em src/ferramentas.js, usando ferramentas.json como fonte única de definições e esquemas.",
@@ -1313,7 +1390,7 @@
       "saidas": "Regras de exclusão para node_modules/ e .wrangler/",
       "dependencias": [],
       "o_que_faz": "Impede o versionamento de dependências locais e do estado temporário do Cloudflare Wrangler.",
-      "por_que": "Commit e36ec9d (\"MCP e API do Comex Stat no ar (0.1.0)\"): isola artefatos locais do Worker.",
+      "por_que": "Adicionado no commit e36ec9d (\"MCP e API do Comex Stat no ar (0.1.0)\"); motivo não registrado explicitamente no histórico (exclui node_modules/ e .wrangler/ da árvore Git).",
       "simbolos": [
         {
           "arquivo": ".gitignore",
@@ -1503,7 +1580,7 @@
       "saidas": "Versão 0.2.0, licença Apache-2.0 e 4 scripts npm (openapi, test, test:ao-vivo, deploy)",
       "dependencias": [],
       "o_que_faz": "Declara o projeto como módulo ES privado sem dependências npm instaladas e define os scripts de geração do OpenAPI, testes unitários/ao vivo e deploy via npx wrangler@4.166.0.",
-      "por_que": "Commits e36ec9d (configuração inicial) e abde50c / PR #1 (versão 0.2.0): padroniza execução local e publicação do Worker.",
+      "por_que": "Commits e36ec9d (configuração inicial) e abde50c / PR #1 (versão 0.2.0): padroniza execução local e publicação do Worker; fixação exata na versão wrangler@4.166.0 tem motivo não registrado no histórico.",
       "simbolos": [
         {
           "arquivo": "package.json",
@@ -1934,7 +2011,7 @@
         "./mcp.js"
       ],
       "o_que_faz": "Mapeia 5 rotas REST às mesmas ferramentas do MCP (GET /atualizacao, GET /produtos, GET /paises, POST /comercio, POST /municipios), serve GET /openapi.json com Cache-Control: private, no-cache, redireciona GET / para a documentação e converte erros de entrada em 400 e de fonte em 502.",
-      "por_que": "Comentário src/rest.js:1, commits e36ec9d (paridade REST com MCP), abde50c / PR #1 (query param detalhe em /produtos) e fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache em /openapi.json conforme docs/arquitetura/cache.md §1).",
+      "por_que": "Comentário src/rest.js:1, commits e36ec9d (paridade REST com MCP), abde50c / PR #1 (query param detalhe em /produtos) e fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache em /openapi.json).",
       "simbolos": [
         {
           "arquivo": "src/rest.js",
@@ -2115,7 +2192,7 @@
       "saidas": "Definição de entrypoint src/index.js, compatibility_date 2026-10-23, rotas de produção e observabilidade",
       "dependencias": [],
       "o_que_faz": "Configura o Worker sem workers_dev nem preview_urls, publica rotas transformai.app.br/mcp/comexstat* e transformai.app.br/api/v1/comexstat* na zona transformai.app.br e habilita observability sem bindings de banco ou segredos.",
-      "por_que": "Comentários wrangler.jsonc:1-2 e commit e36ec9d: publica MCP e API REST no domínio oficial sem expor URLs workers.dev nem armazenar estado persistente fora da Cache API.",
+      "por_que": "Comentários wrangler.jsonc:1-2 e commit e36ec9d: publica MCP e API REST no domínio oficial sem segredos nem bancos; motivo não registrado no histórico para a data exata compatibility_date 2026-10-23 e para a habilitação de observability.",
       "simbolos": [
         {
           "arquivo": "wrangler.jsonc",
