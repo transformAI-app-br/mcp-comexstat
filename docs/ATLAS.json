@@ -1,0 +1,3171 @@
+{
+  "schema": "transformai.atlas.v1",
+  "aplicacao": "transformai-mcp-comexstat",
+  "titulo": "comexstat @ transformAI.app.br",
+  "repositorio": "transformAI-app-br/mcp-comexstat",
+  "versao_pacote": "0.2.0",
+  "especificacao_referencia": "TAI-BP-002 (https://transformai.app.br/blueprints/comercio-exterior-comexstat)",
+  "card_kanban": 1727,
+  "base_git": {
+    "branch": "origin/main",
+    "sha": "73e7936c1f108fdfddeb64a1b5a18e34ab40b648",
+    "sha_curto": "73e7936",
+    "total_commits": 15,
+    "commits_de_merge": 6,
+    "commits_regulares": 9
+  },
+  "visao_geral": {
+    "resumo": "Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatísticas oficiais de comércio exterior do Brasil (Comex Stat / MDIC) em MCP Streamable HTTP (/mcp/comexstat) e API REST (/api/v1/comexstat), com tradução de códigos IBGE, descoberta progressiva, cache de contingência de 30 dias e procedência em cada resposta.",
+    "consumidores_registrados": [
+      {
+        "consumidor": "Agente do Agro (transformai-agente, produto cafe / ChatCafe via fila:FILA)",
+        "protocolo": "MCP Streamable HTTP (/mcp/comexstat)",
+        "descricao": "Consome https://transformai.app.br/mcp/comexstat via variável MCP_COMEXSTAT_URL configurada em transformai-agente (wrangler.jsonc, linha 11) e declarada na lista de fontes do produto cafe (src/produtos/cafe/index.js, linha 20; orientação de uso em src/produtos/cafe/prompt.js, linha 48).",
+        "evidencia_externa": "transformai-agente (wrangler.jsonc, src/produtos/cafe/index.js, src/produtos/cafe/prompt.js)"
+      },
+      {
+        "consumidor": "Landing (transformai.app.br, repositório Landing-page-transformai)",
+        "protocolo": "REST / OpenAPI 3.1 (/api/v1/comexstat/openapi.json)",
+        "descricao": "Consome GET /api/v1/comexstat/openapi.json na página pública /api/ (arquivo api/index.html) e publica a especificação TAI-BP-002 em /blueprints/comercio-exterior-comexstat.",
+        "evidencia_externa": "Landing-page-transformai (api/index.html, blueprints/comercio-exterior-comexstat.html)",
+        "origens": [
+          {
+            "arquivo": "README.md",
+            "linha": 14,
+            "simbolo": "TAI-BP-002",
+            "referencia": "README.md:14"
+          },
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 11,
+            "simbolo": "const ESPECIFICACAO =",
+            "referencia": "src/ferramentas.js:11"
+          },
+          {
+            "arquivo": "openapi.json",
+            "linha": 19,
+            "simbolo": "comercio-exterior-comexstat",
+            "referencia": "openapi.json:19"
+          }
+        ]
+      },
+      {
+        "consumidor": "Painel (transformai-painel)",
+        "protocolo": "Registro de Changelog (identificador comexstat)",
+        "descricao": "Registra a aplicação comexstat (Comércio Exterior) no Changelog da plataforma (arquivo src/changelog.js, linha 14).",
+        "evidencia_externa": "transformai-painel (src/changelog.js)"
+      },
+      {
+        "consumidor": "Clientes MCP e HTTP externos (serviço público sem autenticação)",
+        "protocolo": "MCP Streamable HTTP e API REST",
+        "descricao": "Anunciado no manifesto de registro oficial MCP como br.app.transformai/comexstat sob transporte streamable-http em https://transformai.app.br/mcp/comexstat, acessível por clientes MCP (como Claude e ChatGPT) e clientes REST.",
+        "origens": [
+          {
+            "arquivo": "server.json",
+            "linha": 2,
+            "simbolo": "\"name\": \"br.app.transformai/comexstat\"",
+            "referencia": "server.json:2"
+          },
+          {
+            "arquivo": "server.json",
+            "linha": 13,
+            "simbolo": "\"streamable-http\"",
+            "referencia": "server.json:13"
+          },
+          {
+            "arquivo": "README.md",
+            "linha": 3,
+            "simbolo": "Claude, ChatGPT",
+            "referencia": "README.md:3"
+          },
+          {
+            "arquivo": "README.md",
+            "linha": 11,
+            "simbolo": "/mcp/comexstat",
+            "referencia": "README.md:11"
+          },
+          {
+            "arquivo": "README.md",
+            "linha": 12,
+            "simbolo": "/api/v1/comexstat",
+            "referencia": "README.md:12"
+          }
+        ]
+      }
+    ],
+    "arquitetura": [
+      "Entrada única em src/index.js roteia /mcp/comexstat para o servidor JSON-RPC 2.0 sem estado (src/mcp.js) e /api/v1/comexstat/* para a API REST (src/rest.js).",
+      "Ambos os protocolos chamam executar() em src/ferramentas.js, usando ferramentas.json como fonte única de definições e esquemas.",
+      "src/validacao.js valida os argumentos contra o JSON Schema antes de chamar a API oficial, convertendo erros de entrada em isError no MCP ou HTTP 400 na REST.",
+      "src/codigos.js traduz siglas de UF e códigos IBGE de município de 7 dígitos para a numeração própria do Comex Stat e converte códigos de município de volta ao padrão IBGE.",
+      "src/comexstat.js encapsula o acesso HTTPS à API pública do MDIC com chave SHA-256 em caches.default, TTLs por tipo de consulta e retenção de cópia de contingência por 30 dias.",
+      "scripts/gerar-openapi.mjs gera openapi.json (OpenAPI 3.1.0) a partir de ferramentas.json; o Worker importa openapi.json estaticamente em src/rest.js."
+    ],
+    "mecanismos_chave": {
+      "traducoes_ibge_comexstat": {
+        "descricao": "A API do Comex Stat usa numeração própria em 13 das 27 UFs (BA, DF, ES, GO, MT, MS, MG, PR, RJ, RS, SC, SP, SE) e troca o prefixo de 2 dígitos nos municípios de GO (52<->53), MS (50<->52), SP (35<->34) e DF (53<->54).",
+        "cobertura_municipios": "5.568 municípios da tabela do Comex Stat; 3 municípios novos do IBGE (Aroeiras do Itaim/PI, Figueirão/MS, Boa Esperança do Norte/MT) não constam na tabela oficial.",
+        "origens": [
+          {
+            "arquivo": "src/codigos.js",
+            "linha": 5,
+            "simbolo": "export const UF = {",
+            "referencia": "src/codigos.js:5"
+          },
+          {
+            "arquivo": "src/codigos.js",
+            "linha": 37,
+            "simbolo": "const PREFIXO_IBGE_PARA_COMEX =",
+            "referencia": "src/codigos.js:37"
+          },
+          {
+            "arquivo": "src/codigos.js",
+            "linha": 40,
+            "simbolo": "export function ufParaComex(",
+            "referencia": "src/codigos.js:40"
+          },
+          {
+            "arquivo": "src/codigos.js",
+            "linha": 46,
+            "simbolo": "export function municipioIbgeParaComex(",
+            "referencia": "src/codigos.js:46"
+          },
+          {
+            "arquivo": "src/codigos.js",
+            "linha": 53,
+            "simbolo": "export function municipioComexParaIbge(",
+            "referencia": "src/codigos.js:53"
+          },
+          {
+            "arquivo": "README.md",
+            "linha": 95,
+            "simbolo": "três municípios do IBGE",
+            "referencia": "README.md:95"
+          }
+        ]
+      },
+      "descoberta_progressiva": {
+        "descricao": "Consultas comerciais retornam por padrão (detalhe=\"resumo\") os totais integrais, as 10 maiores categorias em US$ FOB (ou args.limite) com série cronológica interna e o restante consolidado em \"outros\". Com detalhe=\"completo\", retorna todas as categorias até o teto de 500 linhas e inclui como_refazer e especificacao na procedência. Em buscar_produto, limita NCM e SH6 a 10 itens no resumo e 30 no completo.",
+        "origens": [
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 12,
+            "simbolo": "const MAX_LINHAS = 500",
+            "referencia": "src/ferramentas.js:12"
+          },
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 14,
+            "simbolo": "const LIMITE_RESUMO = 10",
+            "referencia": "src/ferramentas.js:14"
+          },
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 52,
+            "simbolo": "function resumir(",
+            "referencia": "src/ferramentas.js:52"
+          },
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 100,
+            "simbolo": "function procedencia(",
+            "referencia": "src/ferramentas.js:119"
+          },
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 134,
+            "simbolo": "async buscar_produto(",
+            "referencia": "src/ferramentas.js:152"
+          }
+        ]
+      },
+      "cache_e_contingencia_30_dias": {
+        "descricao": "Respostas da API do MDIC são gravadas em caches.default sob chave SHA-256 de \"<METODO> <URL> <JSON(corpo)>\" com max-age de 30 dias (2.592.000 s) e cabeçalho X-Comexstat-Armazenada-Em (ISO UTC). Enquanto a idade for menor que o TTL de frescor (6 h consultas, 1 h datas de atualização, 24 h tabela de municípios, 7 dias demais tabelas), devolve do cache sem rede. Após o TTL, consulta o MDIC com timeout de 15 s quando existe cópia válida; em erro de rede, HTTP não-2xx ou timeout (exceto SyntaxError com resposta HTTP 2xx), devolve a cópia de até 30 dias e registra aviso em procedencia.observacoes.",
+        "entradas_legadas": "Entradas gravadas antes do PR #4, sem X-Comexstat-Armazenada-Em, são servidas enquanto permanecerem no cache do Cloudflare.",
+        "origens": [
+          {
+            "arquivo": "src/comexstat.js",
+            "linha": 4,
+            "simbolo": "const RETENCAO =",
+            "referencia": "src/comexstat.js:4"
+          },
+          {
+            "arquivo": "src/comexstat.js",
+            "linha": 5,
+            "simbolo": "const TEMPO_LIMITE =",
+            "referencia": "src/comexstat.js:5"
+          },
+          {
+            "arquivo": "src/comexstat.js",
+            "linha": 6,
+            "simbolo": "const CABECALHO_DATA =",
+            "referencia": "src/comexstat.js:6"
+          },
+          {
+            "arquivo": "src/comexstat.js",
+            "linha": 18,
+            "simbolo": "export function criarCliente(",
+            "referencia": "src/comexstat.js:19"
+          },
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 255,
+            "simbolo": "aoUsarCopia:",
+            "referencia": "src/ferramentas.js:284"
+          }
+        ]
+      },
+      "contrato_procedencia": {
+        "descricao": "consultar_comercio e consultar_municipios sempre devolvem procedencia com fonte, consulta ({ endpoint, corpo } exatos enviados ao MDIC), dados_atualizados_em, ultimo_mes_disponivel, consultado_em (UTC), observacoes e traducoes (omitido no resumo se vazio; sempre presente no completo junto com como_refazer e especificacao). Qualquer ferramenta que usar cópia vencida recebe aviso detalhado (caminho e data UTC da cópia) em procedencia.observacoes.",
+        "origens": [
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 100,
+            "simbolo": "function procedencia(",
+            "referencia": "src/ferramentas.js:119"
+          },
+          {
+            "arquivo": "src/ferramentas.js",
+            "linha": 259,
+            "simbolo": "resultado.procedencia ??= {}",
+            "referencia": "src/ferramentas.js:291"
+          },
+          {
+            "arquivo": "openapi.json",
+            "linha": 711,
+            "simbolo": "\"Procedencia\"",
+            "referencia": "openapi.json:711"
+          }
+        ]
+      }
+    },
+    "invariantes": [
+      {
+        "id": "INV-01",
+        "descricao": "Todas as 5 ferramentas são somente leitura e rejeitam propriedades fora do schema (additionalProperties: false).",
+        "origem": {
+          "arquivo": "src/validacao.js",
+          "linha": 11,
+          "simbolo": "esquema.additionalProperties === false",
+          "referencia": "src/validacao.js:11"
+        }
+      },
+      {
+        "id": "INV-02",
+        "descricao": "Worker sem estado de sessão, sem banco de dados e sem segredos: toda requisição MCP POST é autossuficiente e GET não-HTML retorna HTTP 405.",
+        "origem": {
+          "arquivo": "src/mcp.js",
+          "linha": 57,
+          "simbolo": "Este servidor MCP não abre stream; use POST.",
+          "referencia": "src/mcp.js:57"
+        }
+      },
+      {
+        "id": "INV-03",
+        "descricao": "Códigos UF e município IBGE são sempre traduzidos antes do envio ao MDIC; códigos de município retornados são convertidos de volta para IBGE e traduções efetivas vão para procedencia.traducoes.",
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 114,
+          "simbolo": "function filtrosUf(",
+          "referencia": "src/ferramentas.js:133"
+        }
+      },
+      {
+        "id": "INV-04",
+        "descricao": "Métricas frete, seguro e cif são recusadas antes de chamar o MDIC quando fluxo difere de importacao; intervalo com de > ate também é recusado localmente.",
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 20,
+          "simbolo": "const SO_IMPORTACAO =",
+          "referencia": "src/ferramentas.js:20"
+        }
+      },
+      {
+        "id": "INV-05",
+        "descricao": "Os totais numéricos (totais) sempre somam o conjunto inteiro retornado pela fonte, independentemente de detalhe ser resumo ou completo.",
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 69,
+          "simbolo": "totais: somar(linhas)",
+          "referencia": "src/ferramentas.js:69"
+        }
+      },
+      {
+        "id": "INV-06",
+        "descricao": "A consulta exata feita ao MDIC (consulta.endpoint e consulta.corpo) acompanha todas as respostas comerciais nos modos resumo e completo.",
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 103,
+          "simbolo": "consulta: { endpoint:",
+          "referencia": "src/ferramentas.js:122"
+        }
+      },
+      {
+        "id": "INV-07",
+        "descricao": "Cópia de contingência só é entregue se tiver no máximo 30 dias (RETENCAO) e nunca mascara JSON corrompido em resposta HTTP 2xx (SyntaxError propaga erro).",
+        "origem": {
+          "arquivo": "src/comexstat.js",
+          "linha": 42,
+          "simbolo": "if (resposta?.ok && erro instanceof SyntaxError) throw erro;",
+          "referencia": "src/comexstat.js:50"
+        }
+      },
+      {
+        "id": "INV-08",
+        "descricao": "GET /api/v1/comexstat/openapi.json responde sempre com Cache-Control: private, no-cache (card #1130).",
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 23,
+          "simbolo": "'Cache-Control': 'private, no-cache'",
+          "referencia": "src/rest.js:23"
+        }
+      },
+      {
+        "id": "INV-09",
+        "descricao": "A lista de municípios (/tables/cities) não fica em variável global de módulo: passa pelo cliente com cache de 24 h para refletir cópia vencida em cada consulta.",
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 123,
+          "simbolo": "async function cidadesPorNome(",
+          "referencia": "src/ferramentas.js:141"
+        }
+      }
+    ],
+    "observacoes_factuais_head": [
+      {
+        "descricao": "src/validacao.js não possui ramo para type === \"integer\" (nem checa minimum/maximum), portanto o parâmetro limite declarado em ferramentas.json passa sem validação de tipo ou faixa.",
+        "origem": {
+          "arquivo": "src/validacao.js",
+          "linha": 38,
+          "simbolo": "return valor;",
+          "referencia": "src/validacao.js:38"
+        }
+      },
+      {
+        "descricao": "Versão de contrato está em 0.2.0 (package.json, server.json, openapi.json, src/mcp.js), mas src/comexstat.js envia User-Agent 0.1 e README.md ainda exibe \"versão 0.1.0\".",
+        "origem": {
+          "arquivo": "src/comexstat.js",
+          "linha": 3,
+          "simbolo": "transformai-mcp-comexstat/0.1",
+          "referencia": "src/comexstat.js:3"
+        }
+      }
+    ]
+  },
+  "mapa_tecnico": {
+    "pontos_de_entrada": [
+      {
+        "nome": "Cloudflare Worker (fetch default)",
+        "origem": {
+          "arquivo": "src/index.js",
+          "linha": 21,
+          "simbolo": "export default criarApp();",
+          "referencia": "src/index.js:21"
+        },
+        "execucao": "wrangler.jsonc main: src/index.js"
+      },
+      {
+        "nome": "Fábrica testável criarApp(deps)",
+        "origem": {
+          "arquivo": "src/index.js",
+          "linha": 8,
+          "simbolo": "export function criarApp(",
+          "referencia": "src/index.js:8"
+        },
+        "execucao": "Importada em test/unidade.test.js e test/ao-vivo.test.js"
+      },
+      {
+        "nome": "Gerador de especificação OpenAPI 3.1",
+        "origem": {
+          "arquivo": "scripts/gerar-openapi.mjs",
+          "linha": 12,
+          "simbolo": "const spec = {",
+          "referencia": "scripts/gerar-openapi.mjs:12"
+        },
+        "execucao": "npm run openapi"
+      },
+      {
+        "nome": "Suíte unitária sem rede",
+        "origem": {
+          "arquivo": "package.json",
+          "linha": 10,
+          "simbolo": "\"test\"",
+          "referencia": "package.json:10"
+        },
+        "execucao": "npm test"
+      },
+      {
+        "nome": "Suíte ao vivo contra o MDIC",
+        "origem": {
+          "arquivo": "package.json",
+          "linha": 11,
+          "simbolo": "\"test:ao-vivo\"",
+          "referencia": "package.json:11"
+        },
+        "execucao": "npm run test:ao-vivo"
+      }
+    ],
+    "rotas_http_e_mcp": [
+      {
+        "rota": "OPTIONS /mcp/comexstat (e /mcp/comexstat/)",
+        "protocolo": "MCP / CORS",
+        "autenticacao": "Nenhuma (acesso público)",
+        "origem": {
+          "arquivo": "src/mcp.js",
+          "linha": 53,
+          "simbolo": "if (req.method === 'OPTIONS')",
+          "referencia": "src/mcp.js:53"
+        },
+        "contrato": "Retorna HTTP 204 com cabeçalhos CORS (Allow-Origin *, métodos GET/POST/OPTIONS e cabeçalhos MCP)."
+      },
+      {
+        "rota": "GET /mcp/comexstat (e /mcp/comexstat/)",
+        "protocolo": "MCP Streamable HTTP",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/mcp.js",
+          "linha": 54,
+          "simbolo": "if (req.method === 'GET')",
+          "referencia": "src/mcp.js:54"
+        },
+        "contrato": "Com Accept contendo text/html, retorna HTTP 302 para https://github.com/transformAI-app-br/mcp-comexstat; caso contrário, retorna HTTP 405 (Allow: POST, OPTIONS) porque não abre stream SSE."
+      },
+      {
+        "rota": "POST /mcp/comexstat (e /mcp/comexstat/)",
+        "protocolo": "MCP Streamable HTTP (JSON-RPC 2.0)",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/mcp.js",
+          "linha": 52,
+          "simbolo": "export async function tratarMcp(",
+          "referencia": "src/mcp.js:52"
+        },
+        "contrato": "Aceita objeto JSON-RPC 2.0 único (rejeita arrays com -32600 e JSON inválido com -32700). Métodos: initialize (versões 2025-11-25, 2025-06-18, 2025-03-26), ping, tools/list e tools/call (retorna content + structuredContent ou isError). Notificações (sem id) e respostas do cliente retornam 202; método desconhecido retorna -32601; erro não tratado retorna -32603."
+      },
+      {
+        "rota": "OPTIONS /api/v1/comexstat/*",
+        "protocolo": "REST / CORS",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 20,
+          "simbolo": "if (req.method === 'OPTIONS')",
+          "referencia": "src/rest.js:20"
+        },
+        "contrato": "Retorna HTTP 204 com os mesmos cabeçalhos CORS de src/mcp.js."
+      },
+      {
+        "rota": "GET /api/v1/comexstat (e /api/v1/comexstat/)",
+        "protocolo": "REST",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 24,
+          "simbolo": "if (req.method === 'GET' && sub === '/')",
+          "referencia": "src/rest.js:24"
+        },
+        "contrato": "Retorna HTTP 302 para https://transformai.app.br/api/#comexstat."
+      },
+      {
+        "rota": "GET /api/v1/comexstat/openapi.json",
+        "protocolo": "REST / OpenAPI 3.1",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 23,
+          "simbolo": "if (req.method === 'GET' && sub === '/openapi.json')",
+          "referencia": "src/rest.js:23"
+        },
+        "contrato": "Retorna HTTP 200 com openapi.json e Cache-Control: private, no-cache."
+      },
+      {
+        "rota": "GET /api/v1/comexstat/atualizacao",
+        "protocolo": "REST",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 8,
+          "simbolo": "'GET /atualizacao'",
+          "referencia": "src/rest.js:8"
+        },
+        "contrato": "Executa a ferramenta atualizacao; retorna 200 com datas gerais/municipais ou 502 em erro da fonte."
+      },
+      {
+        "rota": "GET /api/v1/comexstat/produtos?texto=&detalhe=",
+        "protocolo": "REST",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 9,
+          "simbolo": "'GET /produtos'",
+          "referencia": "src/rest.js:9"
+        },
+        "contrato": "Executa buscar_produto usando query params texto e detalhe (opcional); retorna 200, 400 (entrada inválida) ou 502 (erro da fonte)."
+      },
+      {
+        "rota": "GET /api/v1/comexstat/paises?texto=",
+        "protocolo": "REST",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 10,
+          "simbolo": "'GET /paises'",
+          "referencia": "src/rest.js:10"
+        },
+        "contrato": "Executa buscar_pais usando query param texto; retorna 200, 400 ou 502."
+      },
+      {
+        "rota": "POST /api/v1/comexstat/comercio",
+        "protocolo": "REST",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 11,
+          "simbolo": "'POST /comercio'",
+          "referencia": "src/rest.js:11"
+        },
+        "contrato": "Executa consultar_comercio com corpo JSON; retorna 200, 400 (JSON ou parâmetro inválido) ou 502 (erro da fonte)."
+      },
+      {
+        "rota": "POST /api/v1/comexstat/municipios",
+        "protocolo": "REST",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 12,
+          "simbolo": "'POST /municipios'",
+          "referencia": "src/rest.js:12"
+        },
+        "contrato": "Executa consultar_municipios com corpo JSON; retorna 200, 400 ou 502."
+      },
+      {
+        "rota": "Demais caminhos no Worker ou subrotas desconhecidas sob /api/v1/comexstat",
+        "protocolo": "HTTP",
+        "autenticacao": "Nenhuma",
+        "origem": {
+          "arquivo": "src/index.js",
+          "linha": 16,
+          "simbolo": "return new Response('Não encontrado', { status: 404 });",
+          "referencia": "src/index.js:16"
+        },
+        "contrato": "Caminhos fora de /mcp/comexstat e /api/v1/comexstat recebem texto 404; rotas inexistentes sob /api/v1/comexstat recebem JSON { erro } com HTTP 404."
+      }
+    ],
+    "ferramentas": [
+      {
+        "nome": "atualizacao",
+        "titulo": "Última atualização",
+        "descricao": "Data da última atualização do Comex Stat e último mês com dados, para os dados gerais e para os dados por município.",
+        "somente_leitura": true,
+        "open_world": true,
+        "additional_properties": false,
+        "parametros": [],
+        "rota_rest": {
+          "metodo": "GET",
+          "caminho": "/api/v1/comexstat/atualizacao",
+          "origem": {
+            "arquivo": "src/rest.js",
+            "linha": 8,
+            "simbolo": "'GET /atualizacao'",
+            "referencia": "src/rest.js:8"
+          }
+        },
+        "implementacao": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 129,
+          "simbolo": "async atualizacao(",
+          "referencia": "src/ferramentas.js:147"
+        },
+        "definicao_contrato": {
+          "arquivo": "ferramentas.json",
+          "linha": 3,
+          "simbolo": "\"name\": \"atualizacao\"",
+          "referencia": "ferramentas.json:3"
+        },
+        "chamadas_mdic": [
+          "GET /general/dates/updated?language=pt (TTL 1 h)",
+          "GET /cities/dates/updated?language=pt (TTL 1 h)"
+        ]
+      },
+      {
+        "nome": "buscar_produto",
+        "titulo": "Buscar produto (NCM e SH)",
+        "descricao": "Procura produtos pela descrição nas tabelas oficiais do Comex Stat. Retorna códigos NCM (8 dígitos) e do Sistema Harmonizado: SH6, SH4 e SH2. Use os códigos em consultar_comercio e consultar_municipios.",
+        "somente_leitura": true,
+        "open_world": true,
+        "additional_properties": false,
+        "parametros": [
+          {
+            "nome": "texto",
+            "tipo": "string",
+            "obrigatorio": true,
+            "limites": {
+              "minLength": 3,
+              "maxLength": 80
+            },
+            "descricao": "Parte da descrição, como 'café não torrado' ou 'minério de ferro'."
+          },
+          {
+            "nome": "detalhe",
+            "tipo": "string",
+            "obrigatorio": false,
+            "limites": {
+              "enum": [
+                "resumo",
+                "completo"
+              ]
+            },
+            "descricao": "resumo (padrão): até 10 códigos por nível. completo: até 30."
+          }
+        ],
+        "rota_rest": {
+          "metodo": "GET",
+          "caminho": "/api/v1/comexstat/produtos",
+          "origem": {
+            "arquivo": "src/rest.js",
+            "linha": 9,
+            "simbolo": "'GET /produtos'",
+            "referencia": "src/rest.js:9"
+          }
+        },
+        "implementacao": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 134,
+          "simbolo": "async buscar_produto(",
+          "referencia": "src/ferramentas.js:152"
+        },
+        "definicao_contrato": {
+          "arquivo": "ferramentas.json",
+          "linha": 17,
+          "simbolo": "\"name\": \"buscar_produto\"",
+          "referencia": "ferramentas.json:17"
+        },
+        "chamadas_mdic": [
+          "GET /tables/ncm?language=pt&search=<texto>&page=1&perPage=30 (TTL 7 d)",
+          "GET /tables/hs?language=pt&search=<texto>&page=1&perPage=30 (TTL 7 d)"
+        ]
+      },
+      {
+        "nome": "buscar_pais",
+        "titulo": "Buscar país ou bloco econômico",
+        "descricao": "Procura códigos de países e de blocos econômicos usados pelo Comex Stat.",
+        "somente_leitura": true,
+        "open_world": true,
+        "additional_properties": false,
+        "parametros": [
+          {
+            "nome": "texto",
+            "tipo": "string",
+            "obrigatorio": true,
+            "limites": {
+              "minLength": 2,
+              "maxLength": 60
+            },
+            "descricao": "Nome ou parte do nome, como 'China' ou 'Mercosul'."
+          }
+        ],
+        "rota_rest": {
+          "metodo": "GET",
+          "caminho": "/api/v1/comexstat/paises",
+          "origem": {
+            "arquivo": "src/rest.js",
+            "linha": 10,
+            "simbolo": "'GET /paises'",
+            "referencia": "src/rest.js:10"
+          }
+        },
+        "implementacao": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 159,
+          "simbolo": "async buscar_pais(",
+          "referencia": "src/ferramentas.js:177"
+        },
+        "definicao_contrato": {
+          "arquivo": "ferramentas.json",
+          "linha": 49,
+          "simbolo": "\"name\": \"buscar_pais\"",
+          "referencia": "ferramentas.json:49"
+        },
+        "chamadas_mdic": [
+          "GET /tables/countries?language=pt&search=<texto> (TTL 7 d)",
+          "GET /tables/economic-blocks?language=pt (TTL 7 d)"
+        ]
+      },
+      {
+        "nome": "consultar_comercio",
+        "titulo": "Consultar exportações ou importações",
+        "descricao": "Exportações ou importações do Brasil desde 1997: valor em US$ FOB, peso em kg e quantidade, com filtros e detalhamento por produto, país, bloco, UF, via e URF. UF vai por sigla; a tradução para os códigos próprios do Comex Stat é feita aqui e registrada na procedência. A resposta traz a consulta exata feita à API oficial e a data de atualização, para que o número possa ser refeito no Comex Stat. Por padrão responde resumido: os totais, as 10 maiores categorias com toda a série de tempo delas e o restante somado em \"outros\".",
+        "somente_leitura": true,
+        "open_world": true,
+        "additional_properties": false,
+        "parametros": [
+          {
+            "nome": "fluxo",
+            "tipo": "string",
+            "obrigatorio": true,
+            "limites": {
+              "enum": [
+                "exportacao",
+                "importacao"
+              ]
+            }
+          },
+          {
+            "nome": "de",
+            "tipo": "string",
+            "obrigatorio": true,
+            "limites": {
+              "pattern": "^(199[7-9]|20[0-9]{2})-(0[1-9]|1[0-2])$"
+            },
+            "descricao": "Mês inicial, AAAA-MM, desde 1997-01."
+          },
+          {
+            "nome": "ate",
+            "tipo": "string",
+            "obrigatorio": true,
+            "limites": {
+              "pattern": "^(199[7-9]|20[0-9]{2})-(0[1-9]|1[0-2])$"
+            },
+            "descricao": "Mês final, AAAA-MM."
+          },
+          {
+            "nome": "por_mes",
+            "tipo": "boolean",
+            "obrigatorio": false,
+            "limites": {},
+            "descricao": "Detalhar mês a mês. Padrão: false, total por ano."
+          },
+          {
+            "nome": "ncm",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 50,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{8}$"
+            },
+            "descricao": "Códigos NCM de 8 dígitos."
+          },
+          {
+            "nome": "sh6",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 50,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{6}$"
+            }
+          },
+          {
+            "nome": "sh4",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 50,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{4}$"
+            },
+            "descricao": "Posições SH4, com zero à esquerda, como 0901."
+          },
+          {
+            "nome": "sh2",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 50,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{2}$"
+            }
+          },
+          {
+            "nome": "pais",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 50,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{1,3}$"
+            },
+            "descricao": "Códigos de país do Comex Stat (use buscar_pais)."
+          },
+          {
+            "nome": "bloco",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 20,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{1,3}$"
+            },
+            "descricao": "Códigos de bloco econômico (use buscar_pais)."
+          },
+          {
+            "nome": "uf",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 27,
+              "item_type": "string",
+              "item_pattern": "^[A-Za-z]{2}$"
+            },
+            "descricao": "Siglas das UFs de origem (exportação) ou destino (importação) do produto."
+          },
+          {
+            "nome": "via",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 20,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{2}$"
+            },
+            "descricao": "Vias de transporte: 01 marítima, 04 aérea, 06 ferroviária, 07 rodoviária, entre outras."
+          },
+          {
+            "nome": "detalhar_por",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 3,
+              "item_type": "string",
+              "item_enum": [
+                "ncm",
+                "sh6",
+                "sh4",
+                "sh2",
+                "pais",
+                "bloco",
+                "uf",
+                "via",
+                "urf"
+              ]
+            }
+          },
+          {
+            "nome": "metricas",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 6,
+              "item_type": "string",
+              "item_enum": [
+                "fob",
+                "kg",
+                "quantidade",
+                "frete",
+                "seguro",
+                "cif"
+              ]
+            },
+            "descricao": "Padrão: fob e kg. Frete, seguro e CIF só existem na importação."
+          },
+          {
+            "nome": "limite",
+            "tipo": "integer",
+            "obrigatorio": false,
+            "limites": {
+              "minimum": 1,
+              "maximum": 500
+            },
+            "descricao": "No resumo, quantas categorias mostrar (país, produto, município...), das maiores para as menores em US$ FOB. Padrão: 10."
+          },
+          {
+            "nome": "detalhe",
+            "tipo": "string",
+            "obrigatorio": false,
+            "limites": {
+              "enum": [
+                "resumo",
+                "completo"
+              ]
+            },
+            "descricao": "resumo (padrão): as maiores categorias em US$ FOB, o restante somado em \"outros\" e os totais. completo: todas as linhas (até 500) e a procedência com instruções para refazer. Use completo só quando o usuário pedir a lista inteira."
+          }
+        ],
+        "rota_rest": {
+          "metodo": "POST",
+          "caminho": "/api/v1/comexstat/comercio",
+          "origem": {
+            "arquivo": "src/rest.js",
+            "linha": 11,
+            "simbolo": "'POST /comercio'",
+            "referencia": "src/rest.js:11"
+          }
+        },
+        "implementacao": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 173,
+          "simbolo": "async consultar_comercio(",
+          "referencia": "src/ferramentas.js:191"
+        },
+        "definicao_contrato": {
+          "arquivo": "ferramentas.json",
+          "linha": 73,
+          "simbolo": "\"name\": \"consultar_comercio\"",
+          "referencia": "ferramentas.json:73"
+        },
+        "chamadas_mdic": [
+          "POST /general?language=pt (TTL 6 h)",
+          "GET /general/dates/updated?language=pt (TTL 1 h)"
+        ]
+      },
+      {
+        "nome": "consultar_municipios",
+        "titulo": "Consultar por município",
+        "descricao": "Exportações ou importações por município, desde 1997, com produto até o nível SH4 e país parceiro. Municípios vão pelo código IBGE e UFs pela sigla. O município é o do declarante da operação, não necessariamente o do produtor ou do comprador. Por padrão responde resumido: os totais, as 10 maiores categorias com toda a série de tempo delas e o restante somado em \"outros\".",
+        "somente_leitura": true,
+        "open_world": true,
+        "additional_properties": false,
+        "parametros": [
+          {
+            "nome": "fluxo",
+            "tipo": "string",
+            "obrigatorio": true,
+            "limites": {
+              "enum": [
+                "exportacao",
+                "importacao"
+              ]
+            }
+          },
+          {
+            "nome": "de",
+            "tipo": "string",
+            "obrigatorio": true,
+            "limites": {
+              "pattern": "^(199[7-9]|20[0-9]{2})-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "nome": "ate",
+            "tipo": "string",
+            "obrigatorio": true,
+            "limites": {
+              "pattern": "^(199[7-9]|20[0-9]{2})-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "nome": "por_mes",
+            "tipo": "boolean",
+            "obrigatorio": false,
+            "limites": {}
+          },
+          {
+            "nome": "municipio_ibge",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 50,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{7}$"
+            }
+          },
+          {
+            "nome": "uf",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 27,
+              "item_type": "string",
+              "item_pattern": "^[A-Za-z]{2}$"
+            }
+          },
+          {
+            "nome": "sh4",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 50,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{4}$"
+            }
+          },
+          {
+            "nome": "sh2",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 50,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{2}$"
+            }
+          },
+          {
+            "nome": "pais",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 50,
+              "item_type": "string",
+              "item_pattern": "^[0-9]{1,3}$"
+            }
+          },
+          {
+            "nome": "detalhar_por",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 3,
+              "item_type": "string",
+              "item_enum": [
+                "municipio",
+                "sh4",
+                "sh2",
+                "pais",
+                "bloco",
+                "uf"
+              ]
+            }
+          },
+          {
+            "nome": "metricas",
+            "tipo": "array",
+            "obrigatorio": false,
+            "limites": {
+              "maxItems": 2,
+              "item_type": "string",
+              "item_enum": [
+                "fob",
+                "kg"
+              ]
+            }
+          },
+          {
+            "nome": "limite",
+            "tipo": "integer",
+            "obrigatorio": false,
+            "limites": {
+              "minimum": 1,
+              "maximum": 500
+            },
+            "descricao": "No resumo, quantas categorias mostrar (país, produto, município...), das maiores para as menores em US$ FOB. Padrão: 10."
+          },
+          {
+            "nome": "detalhe",
+            "tipo": "string",
+            "obrigatorio": false,
+            "limites": {
+              "enum": [
+                "resumo",
+                "completo"
+              ]
+            },
+            "descricao": "resumo (padrão): as maiores categorias em US$ FOB, o restante somado em \"outros\" e os totais. completo: todas as linhas (até 500) e a procedência com instruções para refazer. Use completo só quando o usuário pedir a lista inteira."
+          }
+        ],
+        "rota_rest": {
+          "metodo": "POST",
+          "caminho": "/api/v1/comexstat/municipios",
+          "origem": {
+            "arquivo": "src/rest.js",
+            "linha": 12,
+            "simbolo": "'POST /municipios'",
+            "referencia": "src/rest.js:12"
+          }
+        },
+        "implementacao": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 202,
+          "simbolo": "async consultar_municipios(",
+          "referencia": "src/ferramentas.js:226"
+        },
+        "definicao_contrato": {
+          "arquivo": "ferramentas.json",
+          "linha": 232,
+          "simbolo": "\"name\": \"consultar_municipios\"",
+          "referencia": "ferramentas.json:232"
+        },
+        "chamadas_mdic": [
+          "POST /cities?language=pt (TTL 6 h)",
+          "GET /cities/dates/updated?language=pt (TTL 1 h)",
+          "GET /tables/cities?language=pt&page=1&perPage=10000 (TTL 24 h, somente se detalhar_por inclui municipio)"
+        ]
+      }
+    ],
+    "contratos": {
+      "ferramentas_json": {
+        "arquivo": "ferramentas.json",
+        "total_ferramentas": 5,
+        "consumidores": [
+          "src/ferramentas.js (runtime MCP/REST)",
+          "scripts/gerar-openapi.mjs (geração de openapi.json)"
+        ],
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 2,
+          "simbolo": "import definicoes from '../ferramentas.json'",
+          "referencia": "src/ferramentas.js:2"
+        }
+      },
+      "openapi_json": {
+        "arquivo": "openapi.json",
+        "versao_openapi": "3.1.0",
+        "versao_info": "0.2.0",
+        "servidor": "https://transformai.app.br/api/v1/comexstat",
+        "caminhos": [
+          "/atualizacao",
+          "/produtos",
+          "/paises",
+          "/comercio",
+          "/municipios",
+          "/openapi.json"
+        ],
+        "schemas": [
+          "Erro",
+          "Atualizacao",
+          "Resultado",
+          "Procedencia"
+        ],
+        "consumidores": [
+          "src/rest.js (servido em GET /api/v1/comexstat/openapi.json)"
+        ],
+        "origem": {
+          "arquivo": "src/rest.js",
+          "linha": 2,
+          "simbolo": "import openapi from '../openapi.json'",
+          "referencia": "src/rest.js:2"
+        }
+      },
+      "server_json": {
+        "arquivo": "server.json",
+        "id_registro": "br.app.transformai/comexstat",
+        "titulo": "comexstat @ transformAI.app.br",
+        "versao": "0.2.0",
+        "transporte": "streamable-http",
+        "url_remota": "https://transformai.app.br/mcp/comexstat",
+        "origem": {
+          "arquivo": "server.json",
+          "linha": 2,
+          "simbolo": "\"name\": \"br.app.transformai/comexstat\"",
+          "referencia": "server.json:2"
+        }
+      }
+    },
+    "bindings_e_variaveis": {
+      "d1": [],
+      "kv": [],
+      "r2": [],
+      "queues": [],
+      "service_bindings": [],
+      "variaveis_ambiente": [],
+      "segredos": [],
+      "recursos_runtime_cloudflare": [
+        {
+          "nome": "caches.default",
+          "tipo": "Cloudflare Workers Cache API",
+          "origem": {
+            "arquivo": "src/index.js",
+            "linha": 12,
+            "simbolo": "caches.default",
+            "referencia": "src/index.js:12"
+          },
+          "uso": "Armazena respostas JSON da API do MDIC por até 30 dias sob https://cache.transformai.app.br/comexstat/<sha256>."
+        },
+        {
+          "nome": "crypto.subtle (SHA-256)",
+          "tipo": "Web Crypto API",
+          "origem": {
+            "arquivo": "src/comexstat.js",
+            "linha": 11,
+            "simbolo": "crypto.subtle.digest",
+            "referencia": "src/comexstat.js:12"
+          },
+          "uso": "Gera hash hexadecimal da chave de cache combinando método, URL e corpo JSON."
+        },
+        {
+          "nome": "observability.enabled",
+          "tipo": "Configuração Wrangler",
+          "origem": {
+            "arquivo": "wrangler.jsonc",
+            "linha": 13,
+            "simbolo": "\"observability\"",
+            "referencia": "wrangler.jsonc:13"
+          },
+          "uso": "Habilita telemetria nativa do Worker no Cloudflare."
+        }
+      ],
+      "rotas_cloudflare": [
+        {
+          "pattern": "transformai.app.br/mcp/comexstat*",
+          "zone_name": "transformai.app.br",
+          "origem": {
+            "arquivo": "wrangler.jsonc",
+            "linha": 10,
+            "simbolo": "transformai.app.br/mcp/comexstat*",
+            "referencia": "wrangler.jsonc:10"
+          }
+        },
+        {
+          "pattern": "transformai.app.br/api/v1/comexstat*",
+          "zone_name": "transformai.app.br",
+          "origem": {
+            "arquivo": "wrangler.jsonc",
+            "linha": 11,
+            "simbolo": "transformai.app.br/api/v1/comexstat*",
+            "referencia": "wrangler.jsonc:11"
+          }
+        }
+      ]
+    },
+    "chamadas_externas_mdic": [
+      {
+        "destino": "https://api-comexstat.mdic.gov.br/general/dates/updated?language=pt",
+        "metodo": "GET",
+        "ttl_segundos": 3600,
+        "retencao_copia_segundos": 2592000,
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 94,
+          "simbolo": "async function atualizacaoDe(",
+          "referencia": "src/ferramentas.js:113"
+        },
+        "finalidade": "Obtém data da última atualização e último mês fechado dos dados gerais (usado em atualizacao e consultar_comercio)."
+      },
+      {
+        "destino": "https://api-comexstat.mdic.gov.br/cities/dates/updated?language=pt",
+        "metodo": "GET",
+        "ttl_segundos": 3600,
+        "retencao_copia_segundos": 2592000,
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 130,
+          "simbolo": "atualizacaoDe(cliente, 'cities')",
+          "referencia": "src/ferramentas.js:148"
+        },
+        "finalidade": "Obtém data da última atualização e último mês fechado dos dados por município (usado em atualizacao e consultar_municipios)."
+      },
+      {
+        "destino": "https://api-comexstat.mdic.gov.br/tables/ncm?language=pt&search=<q>&page=1&perPage=30",
+        "metodo": "GET",
+        "ttl_segundos": 604800,
+        "retencao_copia_segundos": 2592000,
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 139,
+          "simbolo": "/tables/ncm?language=pt&search=",
+          "referencia": "src/ferramentas.js:157"
+        },
+        "finalidade": "Pesquisa códigos NCM de 8 dígitos por descrição em buscar_produto."
+      },
+      {
+        "destino": "https://api-comexstat.mdic.gov.br/tables/hs?language=pt&search=<q>&page=1&perPage=30",
+        "metodo": "GET",
+        "ttl_segundos": 604800,
+        "retencao_copia_segundos": 2592000,
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 140,
+          "simbolo": "/tables/hs?language=pt&search=",
+          "referencia": "src/ferramentas.js:158"
+        },
+        "finalidade": "Pesquisa códigos SH6 (e deriva mapas SH4 e SH2) por descrição em buscar_produto."
+      },
+      {
+        "destino": "https://api-comexstat.mdic.gov.br/tables/countries?language=pt&search=<q>",
+        "metodo": "GET",
+        "ttl_segundos": 604800,
+        "retencao_copia_segundos": 2592000,
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 161,
+          "simbolo": "/tables/countries?language=pt&search=",
+          "referencia": "src/ferramentas.js:179"
+        },
+        "finalidade": "Pesquisa códigos de países pelo nome em buscar_pais."
+      },
+      {
+        "destino": "https://api-comexstat.mdic.gov.br/tables/economic-blocks?language=pt",
+        "metodo": "GET",
+        "ttl_segundos": 604800,
+        "retencao_copia_segundos": 2592000,
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 162,
+          "simbolo": "/tables/economic-blocks?language=pt",
+          "referencia": "src/ferramentas.js:180"
+        },
+        "finalidade": "Obtém tabela completa de blocos econômicos e filtra localmente sem acentos em buscar_pais."
+      },
+      {
+        "destino": "https://api-comexstat.mdic.gov.br/tables/cities?language=pt&page=1&perPage=10000",
+        "metodo": "GET",
+        "ttl_segundos": 86400,
+        "retencao_copia_segundos": 2592000,
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 124,
+          "simbolo": "/tables/cities?language=pt&page=1&perPage=10000",
+          "referencia": "src/ferramentas.js:142"
+        },
+        "finalidade": "Mapeia texto \"Município - UF\" para código IBGE de 7 dígitos quando consultar_municipios detalha por municipio."
+      },
+      {
+        "destino": "https://api-comexstat.mdic.gov.br/general?language=pt",
+        "metodo": "POST",
+        "ttl_segundos": 21600,
+        "retencao_copia_segundos": 2592000,
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 195,
+          "simbolo": "const caminho = '/general?language=pt';",
+          "referencia": "src/ferramentas.js:213"
+        },
+        "finalidade": "Consulta dados gerais de exportação ou importação desde 1997 em consultar_comercio."
+      },
+      {
+        "destino": "https://api-comexstat.mdic.gov.br/cities?language=pt",
+        "metodo": "POST",
+        "ttl_segundos": 21600,
+        "retencao_copia_segundos": 2592000,
+        "origem": {
+          "arquivo": "src/ferramentas.js",
+          "linha": 227,
+          "simbolo": "const caminho = '/cities?language=pt';",
+          "referencia": "src/ferramentas.js:251"
+        },
+        "finalidade": "Consulta dados municipais de exportação ou importação desde 1997 em consultar_municipios."
+      }
+    ],
+    "scripts_npm": [
+      {
+        "nome": "openapi",
+        "comando": "node scripts/gerar-openapi.mjs",
+        "origem": {
+          "arquivo": "package.json",
+          "linha": 9,
+          "simbolo": "\"openapi\":",
+          "referencia": "package.json:9"
+        }
+      },
+      {
+        "nome": "test",
+        "comando": "node --test test/unidade.test.js",
+        "origem": {
+          "arquivo": "package.json",
+          "linha": 10,
+          "simbolo": "\"test\":",
+          "referencia": "package.json:10"
+        }
+      },
+      {
+        "nome": "test:ao-vivo",
+        "comando": "node --test test/ao-vivo.test.js",
+        "origem": {
+          "arquivo": "package.json",
+          "linha": 11,
+          "simbolo": "\"test:ao-vivo\":",
+          "referencia": "package.json:11"
+        }
+      },
+      {
+        "nome": "deploy",
+        "comando": "node scripts/gerar-openapi.mjs && npx --yes wrangler@4.166.0 deploy",
+        "origem": {
+          "arquivo": "package.json",
+          "linha": 12,
+          "simbolo": "\"deploy\":",
+          "referencia": "package.json:12"
+        }
+      }
+    ],
+    "dependencias": {
+      "producao": [],
+      "desenvolvimento": [],
+      "ferramentas_execucao": [
+        "wrangler@4.166.0 (invocado sob demanda via npx --yes no script deploy)",
+        "Node.js ESM com node:test, node:assert/strict e node:fs para scripts e testes",
+        "Cloudflare Workers runtime (compatibility_date 2026-10-23)"
+      ]
+    }
+  },
+  "inventario_arquivos": [
+    {
+      "arquivo": ".gitignore",
+      "categoria": "configuracao",
+      "incluido_auditoria": true,
+      "linhas_lf": 2,
+      "bytes_lf": 25,
+      "caracteres_utf8": 25,
+      "entradas": "Árvore de trabalho Git",
+      "saidas": "Regras de exclusão para node_modules/ e .wrangler/",
+      "dependencias": [],
+      "o_que_faz": "Impede o versionamento de dependências locais e do estado temporário do Cloudflare Wrangler.",
+      "por_que": "Adicionado no commit e36ec9d (\"MCP e API do Comex Stat no ar (0.1.0)\"); motivo não registrado explicitamente no histórico (exclui node_modules/ e .wrangler/ da árvore Git).",
+      "simbolos": [
+        {
+          "arquivo": ".gitignore",
+          "linha": 1,
+          "simbolo": "node_modules/",
+          "referencia": ".gitignore:1"
+        },
+        {
+          "arquivo": ".gitignore",
+          "linha": 2,
+          "simbolo": ".wrangler/",
+          "referencia": ".gitignore:2"
+        }
+      ]
+    },
+    {
+      "arquivo": "LICENSE",
+      "categoria": "licenca",
+      "incluido_auditoria": false,
+      "motivo_exclusao": "Texto integral padrão da Apache License 2.0 (202 linhas), sem lógica executável nem configuração.",
+      "linhas_lf": 202,
+      "bytes_lf": 11342,
+      "caracteres_utf8": 11342,
+      "entradas": "Texto legal Apache License 2.0",
+      "saidas": "Termos de licença do código-fonte (Copyright 2026 transformAI)",
+      "dependencias": [],
+      "o_que_faz": "Licencia o código-fonte do repositório sob Apache-2.0, com titularidade atualizada para transformAI.",
+      "por_que": "Commits e36ec9d (adoção da Apache-2.0) e 621c3ce / PR #2 (atualização da marca para transformAI).",
+      "simbolos": [
+        {
+          "arquivo": "LICENSE",
+          "linha": 1,
+          "simbolo": "Apache License",
+          "referencia": "LICENSE:1"
+        },
+        {
+          "arquivo": "LICENSE",
+          "linha": 189,
+          "simbolo": "Copyright 2026 transformAI",
+          "referencia": "LICENSE:189"
+        }
+      ]
+    },
+    {
+      "arquivo": "README.md",
+      "categoria": "documentacao",
+      "incluido_auditoria": true,
+      "linhas_lf": 125,
+      "bytes_lf": 7348,
+      "caracteres_utf8": 7178,
+      "entradas": "Contratos do servidor MCP, da API REST, das traduções IBGE e da política de cache",
+      "saidas": "Guia público de conexão, ferramentas, descoberta progressiva, limitações dos dados e arquitetura",
+      "dependencias": [],
+      "o_que_faz": "Documenta endpoints MCP/REST, tabela das 5 ferramentas, exemplo de resposta com procedência, descoberta progressiva, divergências IBGE vs Comex Stat, política de cache/cópia de 30 dias e comandos npm.",
+      "por_que": "Commits 4c7acdd, e36ec9d, f504d06, abde50c (PR #1), 621c3ce (PR #2) e bf48eab (PR #4): mantém documentação pública de uso e contratos (observação factual: linha 15 ainda indica \"versão 0.1.0\" enquanto o pacote está em 0.2.0).",
+      "simbolos": [
+        {
+          "arquivo": "README.md",
+          "linha": 14,
+          "simbolo": "TAI-BP-002",
+          "referencia": "README.md:14"
+        },
+        {
+          "arquivo": "README.md",
+          "linha": 15,
+          "simbolo": "versão 0.1.0",
+          "referencia": "README.md:15"
+        },
+        {
+          "arquivo": "README.md",
+          "linha": 73,
+          "simbolo": "Respostas resumidas por padrão",
+          "referencia": "README.md:73"
+        },
+        {
+          "arquivo": "README.md",
+          "linha": 86,
+          "simbolo": "13 UFs diferem do IBGE",
+          "referencia": "README.md:86"
+        },
+        {
+          "arquivo": "README.md",
+          "linha": 95,
+          "simbolo": "três municípios do IBGE",
+          "referencia": "README.md:95"
+        }
+      ]
+    },
+    {
+      "arquivo": "ferramentas.json",
+      "categoria": "contrato",
+      "incluido_auditoria": true,
+      "linhas_lf": 349,
+      "bytes_lf": 10378,
+      "caracteres_utf8": 10263,
+      "entradas": "Definições canônicas das 5 ferramentas somente leitura",
+      "saidas": "Lista JSON de definições MCP (name, title, description, inputSchema, annotations) consumida em runtime e na geração do OpenAPI",
+      "dependencias": [],
+      "o_que_faz": "Declara a fonte única de verdade das 5 ferramentas (atualizacao, buscar_produto, buscar_pais, consultar_comercio, consultar_municipios), com JSON Schema de entrada, padrões regex, limites de itens e anotações readOnlyHint/openWorldHint.",
+      "por_que": "Commits 4c7acdd, e36ec9d e abde50c (PR #1) e comentário em scripts/gerar-openapi.mjs:1: evita divergência entre o catálogo MCP e o contrato OpenAPI da API REST.",
+      "simbolos": [
+        {
+          "arquivo": "ferramentas.json",
+          "linha": 3,
+          "simbolo": "\"name\": \"atualizacao\"",
+          "referencia": "ferramentas.json:3"
+        },
+        {
+          "arquivo": "ferramentas.json",
+          "linha": 17,
+          "simbolo": "\"name\": \"buscar_produto\"",
+          "referencia": "ferramentas.json:17"
+        },
+        {
+          "arquivo": "ferramentas.json",
+          "linha": 49,
+          "simbolo": "\"name\": \"buscar_pais\"",
+          "referencia": "ferramentas.json:49"
+        },
+        {
+          "arquivo": "ferramentas.json",
+          "linha": 73,
+          "simbolo": "\"name\": \"consultar_comercio\"",
+          "referencia": "ferramentas.json:73"
+        },
+        {
+          "arquivo": "ferramentas.json",
+          "linha": 232,
+          "simbolo": "\"name\": \"consultar_municipios\"",
+          "referencia": "ferramentas.json:232"
+        }
+      ]
+    },
+    {
+      "arquivo": "openapi.json",
+      "categoria": "contrato",
+      "incluido_auditoria": true,
+      "linhas_lf": 780,
+      "bytes_lf": 24760,
+      "caracteres_utf8": 24598,
+      "entradas": "Saída gerada por scripts/gerar-openapi.mjs a partir de ferramentas.json",
+      "saidas": "Documento OpenAPI 3.1.0 importado por src/rest.js e servido em GET /api/v1/comexstat/openapi.json",
+      "dependencias": [],
+      "o_que_faz": "Especifica os 6 caminhos da API REST (/atualizacao, /produtos, /paises, /comercio, /municipios, /openapi.json), exemplos de consulta, respostas 200/400/502 e schemas Erro, Atualizacao, Resultado e Procedencia.",
+      "por_que": "Commits e36ec9d, abde50c (PR #1), 621c3ce (PR #2) e 4cadbb3 (PR #3): expõe contrato legível por máquinas diretamente no Worker sem custo de geração por requisição.",
+      "simbolos": [
+        {
+          "arquivo": "openapi.json",
+          "linha": 2,
+          "simbolo": "\"openapi\": \"3.1.0\"",
+          "referencia": "openapi.json:2"
+        },
+        {
+          "arquivo": "openapi.json",
+          "linha": 37,
+          "simbolo": "\"/atualizacao\"",
+          "referencia": "openapi.json:37"
+        },
+        {
+          "arquivo": "openapi.json",
+          "linha": 159,
+          "simbolo": "\"/comercio\"",
+          "referencia": "openapi.json:159"
+        },
+        {
+          "arquivo": "openapi.json",
+          "linha": 363,
+          "simbolo": "\"/municipios\"",
+          "referencia": "openapi.json:363"
+        },
+        {
+          "arquivo": "openapi.json",
+          "linha": 711,
+          "simbolo": "\"Procedencia\"",
+          "referencia": "openapi.json:711"
+        }
+      ]
+    },
+    {
+      "arquivo": "package.json",
+      "categoria": "configuracao",
+      "incluido_auditoria": true,
+      "linhas_lf": 14,
+      "bytes_lf": 488,
+      "caracteres_utf8": 486,
+      "entradas": "Metadados ESM do pacote transformai-mcp-comexstat",
+      "saidas": "Versão 0.2.0, licença Apache-2.0 e 4 scripts npm (openapi, test, test:ao-vivo, deploy)",
+      "dependencias": [],
+      "o_que_faz": "Declara o projeto como módulo ES privado sem dependências npm instaladas e define os scripts de geração do OpenAPI, testes unitários/ao vivo e deploy via npx wrangler@4.166.0.",
+      "por_que": "Commits e36ec9d (configuração inicial) e abde50c / PR #1 (versão 0.2.0): padroniza execução local e publicação do Worker; fixação exata na versão wrangler@4.166.0 tem motivo não registrado no histórico.",
+      "simbolos": [
+        {
+          "arquivo": "package.json",
+          "linha": 3,
+          "simbolo": "\"version\": \"0.2.0\"",
+          "referencia": "package.json:3"
+        },
+        {
+          "arquivo": "package.json",
+          "linha": 9,
+          "simbolo": "\"openapi\"",
+          "referencia": "package.json:9"
+        },
+        {
+          "arquivo": "package.json",
+          "linha": 10,
+          "simbolo": "\"test\"",
+          "referencia": "package.json:10"
+        },
+        {
+          "arquivo": "package.json",
+          "linha": 11,
+          "simbolo": "\"test:ao-vivo\"",
+          "referencia": "package.json:11"
+        },
+        {
+          "arquivo": "package.json",
+          "linha": 12,
+          "simbolo": "\"deploy\"",
+          "referencia": "package.json:12"
+        }
+      ]
+    },
+    {
+      "arquivo": "scripts/gerar-openapi.mjs",
+      "categoria": "script",
+      "incluido_auditoria": true,
+      "linhas_lf": 74,
+      "bytes_lf": 7223,
+      "caracteres_utf8": 7179,
+      "entradas": "ferramentas.json via readFileSync",
+      "saidas": "Grava openapi.json formatado com 2 espaços e registra no stdout a contagem de caminhos",
+      "dependencias": [
+        "node:fs"
+      ],
+      "o_que_faz": "Constrói a especificação OpenAPI 3.1.0 reaproveitando títulos, descrições e inputSchema de ferramentas.json, acrescentando metadados de servidor, tags, exemplos de café em MG e schemas de resposta.",
+      "por_que": "Comentário scripts/gerar-openapi.mjs:1 e commits e36ec9d, abde50c (PR #1), 621c3ce (PR #2) e 4cadbb3 (PR #3): mantém API REST e MCP sincronizados a partir das mesmas definições.",
+      "simbolos": [
+        {
+          "arquivo": "scripts/gerar-openapi.mjs",
+          "linha": 5,
+          "simbolo": "const ferramentas = JSON.parse",
+          "referencia": "scripts/gerar-openapi.mjs:5"
+        },
+        {
+          "arquivo": "scripts/gerar-openapi.mjs",
+          "linha": 12,
+          "simbolo": "const spec = {",
+          "referencia": "scripts/gerar-openapi.mjs:12"
+        },
+        {
+          "arquivo": "scripts/gerar-openapi.mjs",
+          "linha": 73,
+          "simbolo": "writeFileSync(",
+          "referencia": "scripts/gerar-openapi.mjs:73"
+        }
+      ]
+    },
+    {
+      "arquivo": "server.json",
+      "categoria": "contrato",
+      "incluido_auditoria": true,
+      "linhas_lf": 17,
+      "bytes_lf": 578,
+      "caracteres_utf8": 570,
+      "entradas": "Metadados públicos do serviço MCP",
+      "saidas": "Manifesto de registro oficial MCP para br.app.transformai/comexstat",
+      "dependencias": [],
+      "o_que_faz": "Declara nome, título, descrição, versão 0.2.0, URL institucional, repositório GitHub e endpoint remoto Streamable HTTP para diretórios MCP.",
+      "por_que": "Commits 4c7acdd (criação do manifesto para o registro oficial MCP), abde50c / PR #1 (versão 0.2.0) e 621c3ce / PR #2 (marca transformAI).",
+      "simbolos": [
+        {
+          "arquivo": "server.json",
+          "linha": 2,
+          "simbolo": "\"name\": \"br.app.transformai/comexstat\"",
+          "referencia": "server.json:2"
+        },
+        {
+          "arquivo": "server.json",
+          "linha": 5,
+          "simbolo": "\"version\": \"0.2.0\"",
+          "referencia": "server.json:5"
+        },
+        {
+          "arquivo": "server.json",
+          "linha": 13,
+          "simbolo": "\"streamable-http\"",
+          "referencia": "server.json:13"
+        }
+      ]
+    },
+    {
+      "arquivo": "src/codigos.js",
+      "categoria": "codigo",
+      "incluido_auditoria": true,
+      "linhas_lf": 59,
+      "bytes_lf": 2870,
+      "caracteres_utf8": 2840,
+      "entradas": "Siglas de UF (2 letras) e códigos de município de 7 dígitos (IBGE ou Comex Stat)",
+      "saidas": "Tabela UF (27 estados), códigos convertidos entre IBGE e Comex Stat e exceção ErroEntrada",
+      "dependencias": [],
+      "o_que_faz": "Mapeia as 27 UFs (com 13 divergências entre IBGE e Comex Stat), traduz municípios nos 4 prefixos divergentes (GO 52<->53, MS 50<->52, SP 35<->34, DF 53<->54) e valida entradas rejeitando UF desconhecida ou código fora de 7 dígitos.",
+      "por_que": "Comentários src/codigos.js:1-4,35-36 e commits e36ec9d e f504d06: evita consultas silenciosamente erradas na API oficial, que adota numeração própria conferida em 24/11/2026 contra /tables/uf, /tables/cities e IBGE.",
+      "simbolos": [
+        {
+          "arquivo": "src/codigos.js",
+          "linha": 5,
+          "simbolo": "export const UF = {",
+          "referencia": "src/codigos.js:5"
+        },
+        {
+          "arquivo": "src/codigos.js",
+          "linha": 37,
+          "simbolo": "const PREFIXO_IBGE_PARA_COMEX =",
+          "referencia": "src/codigos.js:37"
+        },
+        {
+          "arquivo": "src/codigos.js",
+          "linha": 38,
+          "simbolo": "const PREFIXO_COMEX_PARA_IBGE =",
+          "referencia": "src/codigos.js:38"
+        },
+        {
+          "arquivo": "src/codigos.js",
+          "linha": 40,
+          "simbolo": "export function ufParaComex(",
+          "referencia": "src/codigos.js:40"
+        },
+        {
+          "arquivo": "src/codigos.js",
+          "linha": 46,
+          "simbolo": "export function municipioIbgeParaComex(",
+          "referencia": "src/codigos.js:46"
+        },
+        {
+          "arquivo": "src/codigos.js",
+          "linha": 53,
+          "simbolo": "export function municipioComexParaIbge(",
+          "referencia": "src/codigos.js:53"
+        },
+        {
+          "arquivo": "src/codigos.js",
+          "linha": 59,
+          "simbolo": "export class ErroEntrada",
+          "referencia": "src/codigos.js:59"
+        }
+      ]
+    },
+    {
+      "arquivo": "src/comexstat.js",
+      "categoria": "codigo",
+      "incluido_auditoria": true,
+      "linhas_lf": 75,
+      "bytes_lf": 3371,
+      "caracteres_utf8": 3365,
+      "entradas": "Dependências injetáveis { fetch, cache }; caminho MDIC e opções { corpo, chaveCache, ttl, aoUsarCopia, aoObter }",
+      "saidas": "Constante API, classe ErroFonte e fábrica criarCliente() que retorna { obter } com JSON validado da API oficial ou cópia em cache",
+      "dependencias": [],
+      "o_que_faz": "Executa requisições GET/POST à API do Comex Stat com User-Agent próprio, chaveia o cache com prefixo v2 e SHA-256 (suportando chaveCache amarrada à edição do MDIC), devolve entradas frescas dentro do TTL ou cópias de até 30 dias quando a fonte falha/estoura 15 s (acionando aoUsarCopia e informando via aoObter o instante real de obtenção) e rejeita respostas HTTP não-2xx ou success:false com ErroFonte.",
+      "por_que": "Comentários src/comexstat.js:1,31 e commits e36ec9d (evitar sobrecarga no MDIC), 4cadbb3 / PR #3 (URL do User-Agent), bf48eab / PR #4 (contingência de 30 dias em quedas do MDIC) e bdbed9f / PR #6 / card #1971 (prefixo v2, chaveCache por edição do MDIC e callback aoObter para preservar o instante real da coleta).",
+      "simbolos": [
+        {
+          "arquivo": "src/comexstat.js",
+          "linha": 2,
+          "simbolo": "export const API =",
+          "referencia": "src/comexstat.js:2"
+        },
+        {
+          "arquivo": "src/comexstat.js",
+          "linha": 3,
+          "simbolo": "const AGENTE =",
+          "referencia": "src/comexstat.js:3"
+        },
+        {
+          "arquivo": "src/comexstat.js",
+          "linha": 4,
+          "simbolo": "const RETENCAO =",
+          "referencia": "src/comexstat.js:4"
+        },
+        {
+          "arquivo": "src/comexstat.js",
+          "linha": 5,
+          "simbolo": "const TEMPO_LIMITE =",
+          "referencia": "src/comexstat.js:5"
+        },
+        {
+          "arquivo": "src/comexstat.js",
+          "linha": 6,
+          "simbolo": "const CABECALHO_DATA =",
+          "referencia": "src/comexstat.js:6"
+        },
+        {
+          "simbolo": "const VERSAO_CACHE = 'v2'",
+          "ref": "src/comexstat.js:7"
+        },
+        {
+          "arquivo": "src/comexstat.js",
+          "linha": 8,
+          "simbolo": "export class ErroFonte",
+          "referencia": "src/comexstat.js:9"
+        },
+        {
+          "arquivo": "src/comexstat.js",
+          "linha": 10,
+          "simbolo": "async function sha256(",
+          "referencia": "src/comexstat.js:11"
+        },
+        {
+          "arquivo": "src/comexstat.js",
+          "linha": 18,
+          "simbolo": "export function criarCliente(",
+          "referencia": "src/comexstat.js:19"
+        }
+      ]
+    },
+    {
+      "arquivo": "src/ferramentas.js",
+      "categoria": "codigo",
+      "incluido_auditoria": true,
+      "linhas_lf": 300,
+      "bytes_lf": 14193,
+      "caracteres_utf8": 14119,
+      "entradas": "Nome da ferramenta, argumentos brutos e contexto { cliente }; definições de ferramentas.json",
+      "saidas": "Reexportação de definicoes e função executar() retornando { resultado } ou { erro, tipo }",
+      "dependencias": [
+        "../ferramentas.json",
+        "./comexstat.js",
+        "./codigos.js",
+        "./validacao.js"
+      ],
+      "o_que_faz": "Valida argumentos contra o JSON Schema, traduz filtros de UF/município/métricas/detalhamento para o formato da API do MDIC (deduplicando e canonizando ordem na chave de cache via chaveConsulta), consulta a edição (/dates/updated) antes dos dados para amarrar cache e procedência à mesma edição do MDIC, normaliza campos/números, aplica descoberta progressiva (resumo com top N categorias em FOB + outros vs completo até 500 linhas) e anexa procedência completa com consultado_em no instante real da coleta, traduções e avisos de cópia vencida.",
+      "por_que": "Comentários src/ferramentas.js:1,13,50-51,118,275 e commits e36ec9d (interface com procedência), abde50c / PR #1 (descoberta progressiva para reduzir volume de contexto), bf48eab / PR #4 (remoção de mapaCidades em memória e registro de cópias vencidas na procedência) e bdbed9f / PR #6 / card #1971 (acoplamento do cache à edição do MDIC, canonização/deduplicação de filtros e preservação de consultado_em real).",
+      "simbolos": [
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 12,
+          "simbolo": "const MAX_LINHAS = 500",
+          "referencia": "src/ferramentas.js:12"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 14,
+          "simbolo": "const LIMITE_RESUMO = 10",
+          "referencia": "src/ferramentas.js:14"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 33,
+          "simbolo": "function normalizarLinha(",
+          "referencia": "src/ferramentas.js:33"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 42,
+          "simbolo": "function somar(",
+          "referencia": "src/ferramentas.js:42"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 52,
+          "simbolo": "function resumir(",
+          "referencia": "src/ferramentas.js:52"
+        },
+        {
+          "simbolo": "function chaveConsulta(",
+          "ref": "src/ferramentas.js:85"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 81,
+          "simbolo": "function conferirPeriodo(",
+          "referencia": "src/ferramentas.js:100"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 85,
+          "simbolo": "function metricasDe(",
+          "referencia": "src/ferramentas.js:104"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 94,
+          "simbolo": "async function atualizacaoDe(",
+          "referencia": "src/ferramentas.js:113"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 100,
+          "simbolo": "function procedencia(",
+          "referencia": "src/ferramentas.js:119"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 114,
+          "simbolo": "function filtrosUf(",
+          "referencia": "src/ferramentas.js:133"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 123,
+          "simbolo": "async function cidadesPorNome(",
+          "referencia": "src/ferramentas.js:141"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 128,
+          "simbolo": "const executores = {",
+          "referencia": "src/ferramentas.js:146"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 247,
+          "simbolo": "export async function executar(",
+          "referencia": "src/ferramentas.js:276"
+        }
+      ]
+    },
+    {
+      "arquivo": "src/index.js",
+      "categoria": "codigo",
+      "incluido_auditoria": true,
+      "linhas_lf": 21,
+      "bytes_lf": 954,
+      "caracteres_utf8": 953,
+      "entradas": "Request HTTP recebida pelo Worker Cloudflare; dependência opcional deps.cliente para testes",
+      "saidas": "Objeto Worker { fetch } exportado como default e fábrica criarApp(deps) para injeção de cliente",
+      "dependencias": [
+        "./comexstat.js",
+        "./mcp.js",
+        "./rest.js"
+      ],
+      "o_que_faz": "Instancia o cliente MDIC com caches.default quando não injetado, roteia /mcp/comexstat e /mcp/comexstat/ para tratarMcp, prefixo /api/v1/comexstat para tratarRest e responde 404 para demais caminhos.",
+      "por_que": "Comentários src/index.js:1-3 e commits e36ec9d (entrada única do Worker para MCP e REST) e 621c3ce / PR #2 (marca no cabeçalho).",
+      "simbolos": [
+        {
+          "arquivo": "src/index.js",
+          "linha": 8,
+          "simbolo": "export function criarApp(",
+          "referencia": "src/index.js:8"
+        },
+        {
+          "arquivo": "src/index.js",
+          "linha": 14,
+          "simbolo": "if (url.pathname === '/mcp/comexstat'",
+          "referencia": "src/index.js:14"
+        },
+        {
+          "arquivo": "src/index.js",
+          "linha": 15,
+          "simbolo": "if (url.pathname.startsWith('/api/v1/comexstat'))",
+          "referencia": "src/index.js:15"
+        },
+        {
+          "arquivo": "src/index.js",
+          "linha": 21,
+          "simbolo": "export default criarApp();",
+          "referencia": "src/index.js:21"
+        }
+      ]
+    },
+    {
+      "arquivo": "src/mcp.js",
+      "categoria": "codigo",
+      "incluido_auditoria": true,
+      "linhas_lf": 82,
+      "bytes_lf": 4229,
+      "caracteres_utf8": 4193,
+      "entradas": "Request HTTP em /mcp/comexstat e contexto { cliente }",
+      "saidas": "Respostas JSON-RPC 2.0 (200), aceitação de notificações/respostas (202), CORS preflight (204), redirecionamento HTML (302) ou 405; exporta VERSOES, CORS e tratarMcp",
+      "dependencias": [
+        "./ferramentas.js"
+      ],
+      "o_que_faz": "Implementa servidor MCP sem estado sobre Streamable HTTP suportando initialize (versões 2025-11-25, 2025-06-18, 2025-03-26), ping, tools/list e tools/call (retornando content textual JSON e structuredContent, ou isError em falhas de entrada/fonte), rejeita lotes JSON-RPC e redireciona GET text/html ao repositório no GitHub.",
+      "por_que": "Comentários src/mcp.js:1-2,55,69 e commits e36ec9d (MCP sem estado sem SSE), abde50c / PR #1 (versão 0.2.0 e instruções de descoberta progressiva), 621c3ce / PR #2 (marca) e 4cadbb3 / PR #3 (GET HTML para o GitHub).",
+      "simbolos": [
+        {
+          "arquivo": "src/mcp.js",
+          "linha": 5,
+          "simbolo": "export const VERSOES =",
+          "referencia": "src/mcp.js:5"
+        },
+        {
+          "arquivo": "src/mcp.js",
+          "linha": 6,
+          "simbolo": "const SERVIDOR = {",
+          "referencia": "src/mcp.js:6"
+        },
+        {
+          "arquivo": "src/mcp.js",
+          "linha": 12,
+          "simbolo": "const INSTRUCOES =",
+          "referencia": "src/mcp.js:12"
+        },
+        {
+          "arquivo": "src/mcp.js",
+          "linha": 18,
+          "simbolo": "export const CORS = {",
+          "referencia": "src/mcp.js:18"
+        },
+        {
+          "arquivo": "src/mcp.js",
+          "linha": 31,
+          "simbolo": "async function responder(",
+          "referencia": "src/mcp.js:31"
+        },
+        {
+          "arquivo": "src/mcp.js",
+          "linha": 52,
+          "simbolo": "export async function tratarMcp(",
+          "referencia": "src/mcp.js:52"
+        }
+      ]
+    },
+    {
+      "arquivo": "src/rest.js",
+      "categoria": "codigo",
+      "incluido_auditoria": true,
+      "linhas_lf": 43,
+      "bytes_lf": 2045,
+      "caracteres_utf8": 2043,
+      "entradas": "Request HTTP sob /api/v1/comexstat e contexto { cliente }; contrato estático openapi.json",
+      "saidas": "Respostas JSON formatadas com CORS (200/400/404/502), preflight 204 e redirecionamento 302 na raiz",
+      "dependencias": [
+        "../openapi.json",
+        "./ferramentas.js",
+        "./mcp.js"
+      ],
+      "o_que_faz": "Mapeia 5 rotas REST às mesmas ferramentas do MCP (GET /atualizacao, GET /produtos, GET /paises, POST /comercio, POST /municipios), serve GET /openapi.json com Cache-Control: private, no-cache, redireciona GET / para a documentação e converte erros de entrada em 400 e de fonte em 502.",
+      "por_que": "Comentário src/rest.js:1, commits e36ec9d (paridade REST com MCP), abde50c / PR #1 (query param detalhe em /produtos) e fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache em /openapi.json).",
+      "simbolos": [
+        {
+          "arquivo": "src/rest.js",
+          "linha": 6,
+          "simbolo": "const BASE = '/api/v1/comexstat'",
+          "referencia": "src/rest.js:6"
+        },
+        {
+          "arquivo": "src/rest.js",
+          "linha": 7,
+          "simbolo": "const ROTAS = {",
+          "referencia": "src/rest.js:7"
+        },
+        {
+          "arquivo": "src/rest.js",
+          "linha": 15,
+          "simbolo": "function json(",
+          "referencia": "src/rest.js:15"
+        },
+        {
+          "arquivo": "src/rest.js",
+          "linha": 19,
+          "simbolo": "export async function tratarRest(",
+          "referencia": "src/rest.js:19"
+        },
+        {
+          "arquivo": "src/rest.js",
+          "linha": 23,
+          "simbolo": "'Cache-Control': 'private, no-cache'",
+          "referencia": "src/rest.js:23"
+        }
+      ]
+    },
+    {
+      "arquivo": "src/validacao.js",
+      "categoria": "codigo",
+      "incluido_auditoria": true,
+      "linhas_lf": 41,
+      "bytes_lf": 2357,
+      "caracteres_utf8": 2350,
+      "entradas": "Subconjunto de JSON Schema (de ferramentas.json) e valor de entrada",
+      "saidas": "Valor validado ou lançamento de ErroEntrada em português",
+      "dependencias": [
+        "./codigos.js"
+      ],
+      "o_que_faz": "Valida recursivamente objetos (required, additionalProperties:false, properties), listas (minItems, maxItems, items), strings (enum, pattern, minLength, maxLength) e booleanos; tipos não tratados explicitamente (como integer de limite) retornam o valor sem checagem.",
+      "por_que": "Comentário src/validacao.js:1 e commit e36ec9d: evita dependências externas no Worker validando apenas os recursos de schema previstos na implementação inicial.",
+      "simbolos": [
+        {
+          "arquivo": "src/validacao.js",
+          "linha": 4,
+          "simbolo": "export function validar(",
+          "referencia": "src/validacao.js:4"
+        },
+        {
+          "arquivo": "src/validacao.js",
+          "linha": 5,
+          "simbolo": "if (esquema.type === 'object')",
+          "referencia": "src/validacao.js:5"
+        },
+        {
+          "arquivo": "src/validacao.js",
+          "linha": 21,
+          "simbolo": "if (esquema.type === 'array')",
+          "referencia": "src/validacao.js:21"
+        },
+        {
+          "arquivo": "src/validacao.js",
+          "linha": 28,
+          "simbolo": "if (esquema.type === 'string')",
+          "referencia": "src/validacao.js:28"
+        },
+        {
+          "arquivo": "src/validacao.js",
+          "linha": 36,
+          "simbolo": "if (esquema.type === 'boolean')",
+          "referencia": "src/validacao.js:36"
+        }
+      ]
+    },
+    {
+      "arquivo": "test/ao-vivo.test.js",
+      "categoria": "teste",
+      "incluido_auditoria": true,
+      "linhas_lf": 54,
+      "bytes_lf": 3020,
+      "caracteres_utf8": 3001,
+      "entradas": "Worker montado com criarCliente() real acessando https://api-comexstat.mdic.gov.br",
+      "saidas": "5 testes node:test contra a API oficial do MDIC (executados manualmente via npm run test:ao-vivo)",
+      "dependencias": [
+        "node:test",
+        "node:assert/strict",
+        "../src/index.js",
+        "../src/comexstat.js"
+      ],
+      "o_que_faz": "Valida ao vivo atualizacao, buscar_produto (café não torrado -> NCM 09011110 / SH4 0901), buscar_pais (China -> 160, Mercosul), consultar_comercio (café MG 2025) e consultar_municipios (MG e capital de SP 3550308 -> city 3450308).",
+      "por_que": "Comentário test/ao-vivo.test.js:1 e commit e36ec9d: confirma aderência real dos contratos e traduções contra a API oficial do MDIC.",
+      "simbolos": [
+        {
+          "arquivo": "test/ao-vivo.test.js",
+          "linha": 8,
+          "simbolo": "async function chamar(",
+          "referencia": "test/ao-vivo.test.js:8"
+        },
+        {
+          "arquivo": "test/ao-vivo.test.js",
+          "linha": 18,
+          "simbolo": "test('atualização'",
+          "referencia": "test/ao-vivo.test.js:18"
+        },
+        {
+          "arquivo": "test/ao-vivo.test.js",
+          "linha": 48,
+          "simbolo": "test('município de SP pelo código IBGE",
+          "referencia": "test/ao-vivo.test.js:48"
+        }
+      ]
+    },
+    {
+      "arquivo": "test/unidade.test.js",
+      "categoria": "teste",
+      "incluido_auditoria": true,
+      "linhas_lf": 505,
+      "bytes_lf": 27075,
+      "caracteres_utf8": 26979,
+      "entradas": "Worker com clienteFalso e ambienteCache (mocks de Date.now, fetch e Cache em memória)",
+      "saidas": "21 testes determinísticos sem rede executados via npm test",
+      "dependencias": [
+        "node:test",
+        "node:assert/strict",
+        "../src/index.js",
+        "../src/comexstat.js",
+        "../src/codigos.js"
+      ],
+      "o_que_faz": "Cobre cache fresco de 6 h, compatibilidade com entradas antigas sem cabeçalho, renovação de cópia vencida, contingência em 503/erro de rede/timeout de 15 s, limite exato de 30 dias, tabela de municípios vencida, procedência em REST /atualizacao, tradução de códigos IBGE, negociação MCP, consultar_comercio, descoberta progressiva, consultar_municipios, validação de erros sem chamar fonte, HTTP/CORS, REST/OpenAPI com Cache-Control privado, virada de edição do MDIC, 503 após nova edição, preservação de consultado_em em cache/cópia e deduplicação/ordenação na chave de cache.",
+      "por_que": "Comentário test/unidade.test.js:1 e commits e36ec9d (7 testes iniciais), abde50c / PR #1 (+1 teste de descoberta progressiva), bf48eab / PR #4 (+9 testes de cache/cópia em queda), fb18efa / PR #5 / card #1130 (asserção Cache-Control private, no-cache) e bdbed9f / PR #6 / card #1971 (+4 testes de virada de edição, consultado_em real e canonização de chave).",
+      "simbolos": [
+        {
+          "arquivo": "test/unidade.test.js",
+          "linha": 8,
+          "simbolo": "function clienteFalso(",
+          "referencia": "test/unidade.test.js:8"
+        },
+        {
+          "arquivo": "test/unidade.test.js",
+          "linha": 29,
+          "simbolo": "async function rpc(",
+          "referencia": "test/unidade.test.js:29"
+        },
+        {
+          "arquivo": "test/unidade.test.js",
+          "linha": 42,
+          "simbolo": "function ambienteCache(",
+          "referencia": "test/unidade.test.js:42"
+        },
+        {
+          "arquivo": "test/unidade.test.js",
+          "linha": 54,
+          "simbolo": "async function chamarFerramenta(",
+          "referencia": "test/unidade.test.js:54"
+        },
+        {
+          "arquivo": "test/unidade.test.js",
+          "linha": 323,
+          "simbolo": "test('REST: mesma ferramenta, OpenAPI servido",
+          "referencia": "test/unidade.test.js:323"
+        }
+      ]
+    },
+    {
+      "arquivo": "wrangler.jsonc",
+      "categoria": "infraestrutura",
+      "incluido_auditoria": true,
+      "linhas_lf": 14,
+      "bytes_lf": 566,
+      "caracteres_utf8": 564,
+      "entradas": "Configuração de deploy do Cloudflare Worker transformai-mcp-comexstat",
+      "saidas": "Definição de entrypoint src/index.js, compatibility_date 2026-10-23, rotas de produção e observabilidade",
+      "dependencias": [],
+      "o_que_faz": "Configura o Worker sem workers_dev nem preview_urls, publica rotas transformai.app.br/mcp/comexstat* e transformai.app.br/api/v1/comexstat* na zona transformai.app.br e habilita observability sem bindings de banco ou segredos.",
+      "por_que": "Comentários wrangler.jsonc:1-2 e commit e36ec9d: publica MCP e API REST no domínio oficial sem segredos nem bancos; motivo não registrado no histórico para a data exata compatibility_date 2026-10-23 e para a habilitação de observability.",
+      "simbolos": [
+        {
+          "arquivo": "wrangler.jsonc",
+          "linha": 4,
+          "simbolo": "\"name\": \"transformai-mcp-comexstat\"",
+          "referencia": "wrangler.jsonc:4"
+        },
+        {
+          "arquivo": "wrangler.jsonc",
+          "linha": 5,
+          "simbolo": "\"main\": \"src/index.js\"",
+          "referencia": "wrangler.jsonc:5"
+        },
+        {
+          "arquivo": "wrangler.jsonc",
+          "linha": 6,
+          "simbolo": "\"compatibility_date\": \"2026-10-23\"",
+          "referencia": "wrangler.jsonc:6"
+        },
+        {
+          "arquivo": "wrangler.jsonc",
+          "linha": 10,
+          "simbolo": "transformai.app.br/mcp/comexstat*",
+          "referencia": "wrangler.jsonc:10"
+        },
+        {
+          "arquivo": "wrangler.jsonc",
+          "linha": 11,
+          "simbolo": "transformai.app.br/api/v1/comexstat*",
+          "referencia": "wrangler.jsonc:11"
+        }
+      ]
+    }
+  ],
+  "changelog": {
+    "resumo_historico": {
+      "total_commits": 15,
+      "commits_de_merge": 6,
+      "commits_regulares": 9,
+      "periodo": "2026-11-24 a 2026-12-25",
+      "cards_kanban_em_head": [
+        1130,
+        1971
+      ],
+      "prs_mesclados_em_head": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "prs_abertos_fora_de_head": [],
+      "issues_github": []
+    },
+    "retirados": {
+      "arquivos_removidos_ou_renomeados": [],
+      "funcoes_ou_simbolos_retirados": [
+        {
+          "simbolo": "mapaCidades",
+          "tipo": "variável de cache em memória de módulo",
+          "arquivo": "src/ferramentas.js",
+          "commit": "bf48eab",
+          "pr": 4,
+          "card_kanban": null,
+          "motivo": "Removida de cidadesPorNome() para delegar sempre ao cliente com cache de 24 h, permitindo registrar aviso de cópia vencida na procedência em cada consulta."
+        },
+        {
+          "simbolo": "resumir(linhas) -> resumir(linhas, args) + somar(linhas)",
+          "tipo": "assinatura/implementação substituída",
+          "arquivo": "src/ferramentas.js",
+          "commit": "abde50c",
+          "pr": 1,
+          "card_kanban": null,
+          "motivo": "Substituída a ordenação plana simples por agrupamento por categoria com descoberta progressiva e extração do somatório para somar(linhas)."
+        },
+        {
+          "simbolo": "procedencia(info) -> procedencia(info, args)",
+          "tipo": "assinatura substituída",
+          "arquivo": "src/ferramentas.js",
+          "commit": "abde50c",
+          "pr": 1,
+          "card_kanban": null,
+          "motivo": "Passou a receber args para omitir campos verbosos (como_refazer, especificacao e traducoes vazia) no modo resumo."
+        }
+      ]
+    },
+    "commits": [
+      {
+        "data": "2026-12-25",
+        "data_iso": "2026-12-25T05:44:41-03:00",
+        "sha": "73e7936c1f108fdfddeb64a1b5a18e34ab40b648",
+        "sha_curto": "73e7936",
+        "autor": "e-plo",
+        "merge": true,
+        "pais": [
+          "87efabc",
+          "bdbed9f"
+        ],
+        "assunto": "Merge pull request #6 from transformAI-app-br/fix/1971-cache-edicao-mdic",
+        "card_kanban": 1971,
+        "pr": 6,
+        "issue": null,
+        "resumo": "Mescla PR #6 (fix/1971-cache-edicao-mdic): amarra cache e procedência à edição do MDIC e preserva o instante real de coleta em consultado_em.",
+        "componentes_afetados": [
+          "Cliente MDIC (src/comexstat.js)",
+          "Ferramentas (src/ferramentas.js)",
+          "Testes unitários (test/unidade.test.js)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "src/comexstat.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/ferramentas.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "test/unidade.test.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-12-24",
+        "data_iso": "2026-12-24T17:43:34-03:00",
+        "sha": "bdbed9fb489bfc37dd965386487fed3a90be10d8",
+        "sha_curto": "bdbed9f",
+        "autor": "e-plo",
+        "merge": false,
+        "pais": [
+          "87efabc"
+        ],
+        "assunto": "fix: amarrar cache e procedência à edição do MDIC (#1971)",
+        "card_kanban": 1971,
+        "pr": 6,
+        "issue": null,
+        "resumo": "Inclui edição do MDIC (atualizado_em|ultimo_mes) e prefixo v2 na chave de cache, canoniza ordem/duplicatas de filtros/detalhes/métricas, preserva o instante real de coleta em procedencia.consultado_em e adiciona 4 testes unitários sem rede.",
+        "componentes_afetados": [
+          "Cliente MDIC (src/comexstat.js)",
+          "Ferramentas (src/ferramentas.js)",
+          "Testes unitários (test/unidade.test.js)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "src/comexstat.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/ferramentas.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "test/unidade.test.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-12-07",
+        "data_iso": "2026-12-07T14:30:15-03:00",
+        "sha": "87efabcc96f51c1080dba4524cb84ab0f01b32d4",
+        "sha_curto": "87efabc",
+        "autor": "e-plo",
+        "merge": true,
+        "pais": [
+          "21691f5",
+          "fb18efa"
+        ],
+        "assunto": "Merge pull request #5 from transformAI-app-br/fix/1130-cache-openapi",
+        "card_kanban": 1130,
+        "pr": 5,
+        "issue": null,
+        "resumo": "Mescla PR #5 (fix/1130-cache-openapi): define Cache-Control privado na rota /openapi.json.",
+        "componentes_afetados": [
+          "API REST (src/rest.js)",
+          "Testes unitários (test/unidade.test.js)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "src/rest.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "test/unidade.test.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-12-07",
+        "data_iso": "2026-12-07T14:27:38-03:00",
+        "sha": "fb18efaa1381150fde823cf80aa89d98077103c3",
+        "sha_curto": "fb18efa",
+        "autor": "e-plo",
+        "merge": false,
+        "pais": [
+          "21691f5"
+        ],
+        "assunto": "fix: revalidar OpenAPI com cache privado (#1130)",
+        "card_kanban": 1130,
+        "pr": 5,
+        "issue": null,
+        "resumo": "Altera Cache-Control de GET /api/v1/comexstat/openapi.json de public, max-age=3600 para private, no-cache e valida no teste unitário.",
+        "componentes_afetados": [
+          "API REST (src/rest.js)",
+          "Testes unitários (test/unidade.test.js)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "src/rest.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "test/unidade.test.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-26",
+        "data_iso": "2026-11-26T12:07:29-03:00",
+        "sha": "21691f5e1b8d60ce5d84139b04d3e4e868eb4d90",
+        "sha_curto": "21691f5",
+        "autor": "e-plo",
+        "merge": true,
+        "pais": [
+          "ba2da25",
+          "bf48eab"
+        ],
+        "assunto": "Merge pull request #4 from transformAI-app-br/copia-em-queda",
+        "card_kanban": null,
+        "pr": 4,
+        "issue": null,
+        "resumo": "Mescla PR #4 (copia-em-queda): entrega cópia em cache de 30 dias em caso de indisponibilidade da API do MDIC.",
+        "componentes_afetados": [
+          "Cliente MDIC (src/comexstat.js)",
+          "Ferramentas (src/ferramentas.js)",
+          "Documentação (README.md)",
+          "Testes unitários (test/unidade.test.js)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "README.md"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/comexstat.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/ferramentas.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "test/unidade.test.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-26",
+        "data_iso": "2026-11-26T12:07:17-03:00",
+        "sha": "bf48eaba5dc1f82829ac41751b30ccea687d34c1",
+        "sha_curto": "bf48eab",
+        "autor": "e-plo",
+        "merge": false,
+        "pais": [
+          "ba2da25"
+        ],
+        "assunto": "Resposta guardada quando o Comex Stat cai",
+        "card_kanban": null,
+        "pr": 4,
+        "issue": null,
+        "resumo": "Adiciona retenção de 30 dias no cache com cabeçalho X-Comexstat-Armazenada-Em, timeout de 15 s quando há cópia, aviso na procedência, remoção do cache em memória mapaCidades e 9 novos testes.",
+        "componentes_afetados": [
+          "Cliente MDIC (src/comexstat.js)",
+          "Ferramentas (src/ferramentas.js)",
+          "Documentação (README.md)",
+          "Testes unitários (test/unidade.test.js)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "README.md"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/comexstat.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/ferramentas.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "test/unidade.test.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-25",
+        "data_iso": "2026-11-25T13:22:58-03:00",
+        "sha": "ba2da25af6836a3247384768003a034fa8fa4b44",
+        "sha_curto": "ba2da25",
+        "autor": "e-plo",
+        "merge": true,
+        "pais": [
+          "5a47a3b",
+          "4cadbb3"
+        ],
+        "assunto": "Merge pull request #3 from transformAI-app-br/mcp-no-github",
+        "card_kanban": null,
+        "pr": 3,
+        "issue": null,
+        "resumo": "Mescla PR #3 (mcp-no-github): redireciona GET HTML de /mcp/comexstat para o repositório no GitHub e atualiza links para a raiz do domínio.",
+        "componentes_afetados": [
+          "MCP (src/mcp.js)",
+          "Cliente MDIC (src/comexstat.js)",
+          "Gerador OpenAPI (scripts/gerar-openapi.mjs)",
+          "Contrato OpenAPI (openapi.json)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "openapi.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "scripts/gerar-openapi.mjs"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/comexstat.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/mcp.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-25",
+        "data_iso": "2026-11-25T13:22:49-03:00",
+        "sha": "4cadbb342482494fa863c0a00c1820f163d20843",
+        "sha_curto": "4cadbb3",
+        "autor": "e-plo",
+        "merge": false,
+        "pais": [
+          "5a47a3b"
+        ],
+        "assunto": "MCP aponta para o GitHub; sai a visão geral",
+        "card_kanban": null,
+        "pr": 3,
+        "issue": null,
+        "resumo": "Aponta GET text/html em /mcp/comexstat para https://github.com/transformAI-app-br/mcp-comexstat e troca referências /dados/ para https://transformai.app.br/ em MCP, User-Agent e OpenAPI.",
+        "componentes_afetados": [
+          "MCP (src/mcp.js)",
+          "Cliente MDIC (src/comexstat.js)",
+          "Gerador OpenAPI (scripts/gerar-openapi.mjs)",
+          "Contrato OpenAPI (openapi.json)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "openapi.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "scripts/gerar-openapi.mjs"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/comexstat.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/mcp.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-25",
+        "data_iso": "2026-11-25T12:05:28-03:00",
+        "sha": "5a47a3b0a40c6a0206935d16fd3ccf4c3661e15b",
+        "sha_curto": "5a47a3b",
+        "autor": "e-plo",
+        "merge": true,
+        "pais": [
+          "5c7a395",
+          "621c3ce"
+        ],
+        "assunto": "Merge pull request #2 from transformAI-app-br/painel-e-marca",
+        "card_kanban": null,
+        "pr": 2,
+        "issue": null,
+        "resumo": "Mescla PR #2 (painel-e-marca): padroniza a marca transformAI e o título comexstat @ transformAI.app.br.",
+        "componentes_afetados": [
+          "Worker (src/index.js)",
+          "MCP (src/mcp.js)",
+          "OpenAPI (scripts/gerar-openapi.mjs, openapi.json)",
+          "Registro MCP (server.json)",
+          "Documentação (README.md)",
+          "Licença (LICENSE)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "LICENSE"
+          },
+          {
+            "status": "M",
+            "arquivo": "README.md"
+          },
+          {
+            "status": "M",
+            "arquivo": "openapi.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "scripts/gerar-openapi.mjs"
+          },
+          {
+            "status": "M",
+            "arquivo": "server.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/index.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/mcp.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-25",
+        "data_iso": "2026-11-25T12:05:21-03:00",
+        "sha": "621c3cedfd161f45ac0ccfb285e47926a0054025",
+        "sha_curto": "621c3ce",
+        "autor": "e-plo",
+        "merge": false,
+        "pais": [
+          "5c7a395"
+        ],
+        "assunto": "Marca transformAI e painel nas páginas internas",
+        "card_kanban": null,
+        "pr": 2,
+        "issue": null,
+        "resumo": "Renomeia a marca de Transformaí para transformAI e o título do servidor para comexstat @ transformAI.app.br em código, metadados, OpenAPI, README e LICENSE.",
+        "componentes_afetados": [
+          "Worker (src/index.js)",
+          "MCP (src/mcp.js)",
+          "OpenAPI (scripts/gerar-openapi.mjs, openapi.json)",
+          "Registro MCP (server.json)",
+          "Documentação (README.md)",
+          "Licença (LICENSE)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "LICENSE"
+          },
+          {
+            "status": "M",
+            "arquivo": "README.md"
+          },
+          {
+            "status": "M",
+            "arquivo": "openapi.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "scripts/gerar-openapi.mjs"
+          },
+          {
+            "status": "M",
+            "arquivo": "server.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/index.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/mcp.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-25",
+        "data_iso": "2026-11-25T11:32:04-03:00",
+        "sha": "5c7a395986dd13aab79b78151c96c7d6bac562d7",
+        "sha_curto": "5c7a395",
+        "autor": "e-plo",
+        "merge": true,
+        "pais": [
+          "f504d06",
+          "abde50c"
+        ],
+        "assunto": "Merge pull request #1 from transformAI-app-br/descoberta-progressiva",
+        "card_kanban": null,
+        "pr": 1,
+        "issue": null,
+        "resumo": "Mescla PR #1 (descoberta-progressiva): implanta respostas resumidas por padrão com opção detalhe completo (versão 0.2.0).",
+        "componentes_afetados": [
+          "Ferramentas (src/ferramentas.js, ferramentas.json)",
+          "MCP (src/mcp.js)",
+          "API REST (src/rest.js)",
+          "OpenAPI (scripts/gerar-openapi.mjs, openapi.json)",
+          "Metadados (package.json, server.json)",
+          "Documentação (README.md)",
+          "Testes (test/unidade.test.js)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "README.md"
+          },
+          {
+            "status": "M",
+            "arquivo": "ferramentas.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "openapi.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "package.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "scripts/gerar-openapi.mjs"
+          },
+          {
+            "status": "M",
+            "arquivo": "server.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/ferramentas.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/mcp.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/rest.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "test/unidade.test.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-25",
+        "data_iso": "2026-11-25T11:31:56-03:00",
+        "sha": "abde50c64bf7171eaf11d63026d4208312f3f6c2",
+        "sha_curto": "abde50c",
+        "autor": "e-plo",
+        "merge": false,
+        "pais": [
+          "f504d06"
+        ],
+        "assunto": "Descoberta progressiva: respostas resumidas por padrão, completas com detalhe",
+        "card_kanban": null,
+        "pr": 1,
+        "issue": null,
+        "resumo": "Implementa descoberta progressiva (resumo com 10 maiores categorias em FOB + outros; completo com até 500 linhas e instruções), adiciona parâmetros limite/detalhe, extrai somar() e eleva a versão para 0.2.0.",
+        "componentes_afetados": [
+          "Ferramentas (src/ferramentas.js, ferramentas.json)",
+          "MCP (src/mcp.js)",
+          "API REST (src/rest.js)",
+          "OpenAPI (scripts/gerar-openapi.mjs, openapi.json)",
+          "Metadados (package.json, server.json)",
+          "Documentação (README.md)",
+          "Testes (test/unidade.test.js)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "README.md"
+          },
+          {
+            "status": "M",
+            "arquivo": "ferramentas.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "openapi.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "package.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "scripts/gerar-openapi.mjs"
+          },
+          {
+            "status": "M",
+            "arquivo": "server.json"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/ferramentas.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/mcp.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/rest.js"
+          },
+          {
+            "status": "M",
+            "arquivo": "test/unidade.test.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-24",
+        "data_iso": "2026-11-24T15:58:42-03:00",
+        "sha": "f504d0617241e3c12a863f07012bc4b1379a3e9e",
+        "sha_curto": "f504d06",
+        "autor": "e-plo",
+        "merge": false,
+        "pais": [
+          "e36ec9d"
+        ],
+        "assunto": "Corrige a contagem: 13 UFs (não 15) têm código diferente do IBGE",
+        "card_kanban": null,
+        "pr": null,
+        "issue": null,
+        "resumo": "Corrige em README.md e src/codigos.js a contagem de UFs com código diferente do IBGE de 15 para 13.",
+        "componentes_afetados": [
+          "Tradução de códigos (src/codigos.js)",
+          "Documentação (README.md)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "M",
+            "arquivo": "README.md"
+          },
+          {
+            "status": "M",
+            "arquivo": "src/codigos.js"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-24",
+        "data_iso": "2026-11-24T15:56:46-03:00",
+        "sha": "e36ec9d1bafb3de6c7d9afbe48d17f16b74b58ab",
+        "sha_curto": "e36ec9d",
+        "autor": "e-plo",
+        "merge": false,
+        "pais": [
+          "4c7acdd"
+        ],
+        "assunto": "MCP e API do Comex Stat no ar (0.1.0)",
+        "card_kanban": null,
+        "pr": null,
+        "issue": null,
+        "resumo": "Implementa o Worker Cloudflare (0.1.0) com MCP Streamable HTTP, API REST, tradução IBGE <-> Comex Stat, validação JSON Schema, cache de 6 h/7 d, gerador OpenAPI 3.1, licença Apache-2.0 e testes unitários/ao vivo.",
+        "componentes_afetados": [
+          "Worker e protocolos (src/*)",
+          "Contratos (ferramentas.json, openapi.json)",
+          "Gerador OpenAPI (scripts/gerar-openapi.mjs)",
+          "Configuração (package.json, wrangler.jsonc, .gitignore, LICENSE)",
+          "Documentação (README.md)",
+          "Testes (test/*)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "A",
+            "arquivo": ".gitignore"
+          },
+          {
+            "status": "A",
+            "arquivo": "LICENSE"
+          },
+          {
+            "status": "M",
+            "arquivo": "README.md"
+          },
+          {
+            "status": "M",
+            "arquivo": "ferramentas.json"
+          },
+          {
+            "status": "A",
+            "arquivo": "openapi.json"
+          },
+          {
+            "status": "A",
+            "arquivo": "package.json"
+          },
+          {
+            "status": "A",
+            "arquivo": "scripts/gerar-openapi.mjs"
+          },
+          {
+            "status": "A",
+            "arquivo": "src/codigos.js"
+          },
+          {
+            "status": "A",
+            "arquivo": "src/comexstat.js"
+          },
+          {
+            "status": "A",
+            "arquivo": "src/ferramentas.js"
+          },
+          {
+            "status": "A",
+            "arquivo": "src/index.js"
+          },
+          {
+            "status": "A",
+            "arquivo": "src/mcp.js"
+          },
+          {
+            "status": "A",
+            "arquivo": "src/rest.js"
+          },
+          {
+            "status": "A",
+            "arquivo": "src/validacao.js"
+          },
+          {
+            "status": "A",
+            "arquivo": "test/ao-vivo.test.js"
+          },
+          {
+            "status": "A",
+            "arquivo": "test/unidade.test.js"
+          },
+          {
+            "status": "A",
+            "arquivo": "wrangler.jsonc"
+          }
+        ]
+      },
+      {
+        "data": "2026-11-24",
+        "data_iso": "2026-11-24T15:40:14-03:00",
+        "sha": "4c7acddfaed779f5310c71ace5be8302f83d9f92",
+        "sha_curto": "4c7acdd",
+        "autor": "e-plo",
+        "merge": false,
+        "pais": [],
+        "assunto": "Interface proposta do MCP do Comex Stat (rascunho)",
+        "card_kanban": null,
+        "pr": null,
+        "issue": null,
+        "resumo": "Commit inicial: propõe a interface das cinco ferramentas somente leitura em ferramentas.json, server.json e README.md.",
+        "componentes_afetados": [
+          "Contratos (ferramentas.json, server.json)",
+          "Documentação (README.md)"
+        ],
+        "arquivos_afetados": [
+          {
+            "status": "A",
+            "arquivo": "README.md"
+          },
+          {
+            "status": "A",
+            "arquivo": "ferramentas.json"
+          },
+          {
+            "status": "A",
+            "arquivo": "server.json"
+          }
+        ]
+      }
+    ]
+  },
+  "manifesto_cobertura": {
+    "totais_versionados": {
+      "arquivos": 18,
+      "linhas_lf": 2757,
+      "bytes_lf": 122822,
+      "caracteres_utf8": 122048
+    },
+    "incluidos_auditoria": {
+      "totais": {
+        "arquivos": 17,
+        "linhas_lf": 2555,
+        "bytes_lf": 111480,
+        "caracteres_utf8": 110706
+      },
+      "sem_testes": {
+        "arquivos": 15,
+        "linhas_lf": 1996,
+        "bytes_lf": 81385,
+        "caracteres_utf8": 80726
+      },
+      "somente_testes": {
+        "arquivos": 2,
+        "linhas_lf": 559,
+        "bytes_lf": 30095,
+        "caracteres_utf8": 29980
+      },
+      "arquivos": [
+        {
+          "arquivo": ".gitignore",
+          "categoria": "configuracao",
+          "linhas_lf": 2,
+          "bytes_lf": 25,
+          "caracteres_utf8": 25
+        },
+        {
+          "arquivo": "README.md",
+          "categoria": "documentacao",
+          "linhas_lf": 125,
+          "bytes_lf": 7348,
+          "caracteres_utf8": 7178
+        },
+        {
+          "arquivo": "ferramentas.json",
+          "categoria": "contrato",
+          "linhas_lf": 349,
+          "bytes_lf": 10378,
+          "caracteres_utf8": 10263
+        },
+        {
+          "arquivo": "openapi.json",
+          "categoria": "contrato",
+          "linhas_lf": 780,
+          "bytes_lf": 24760,
+          "caracteres_utf8": 24598
+        },
+        {
+          "arquivo": "package.json",
+          "categoria": "configuracao",
+          "linhas_lf": 14,
+          "bytes_lf": 488,
+          "caracteres_utf8": 486
+        },
+        {
+          "arquivo": "scripts/gerar-openapi.mjs",
+          "categoria": "script",
+          "linhas_lf": 74,
+          "bytes_lf": 7223,
+          "caracteres_utf8": 7179
+        },
+        {
+          "arquivo": "server.json",
+          "categoria": "contrato",
+          "linhas_lf": 17,
+          "bytes_lf": 578,
+          "caracteres_utf8": 570
+        },
+        {
+          "arquivo": "src/codigos.js",
+          "categoria": "codigo",
+          "linhas_lf": 59,
+          "bytes_lf": 2870,
+          "caracteres_utf8": 2840
+        },
+        {
+          "arquivo": "src/comexstat.js",
+          "categoria": "codigo",
+          "linhas_lf": 75,
+          "bytes_lf": 3371,
+          "caracteres_utf8": 3365
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "categoria": "codigo",
+          "linhas_lf": 300,
+          "bytes_lf": 14193,
+          "caracteres_utf8": 14119
+        },
+        {
+          "arquivo": "src/index.js",
+          "categoria": "codigo",
+          "linhas_lf": 21,
+          "bytes_lf": 954,
+          "caracteres_utf8": 953
+        },
+        {
+          "arquivo": "src/mcp.js",
+          "categoria": "codigo",
+          "linhas_lf": 82,
+          "bytes_lf": 4229,
+          "caracteres_utf8": 4193
+        },
+        {
+          "arquivo": "src/rest.js",
+          "categoria": "codigo",
+          "linhas_lf": 43,
+          "bytes_lf": 2045,
+          "caracteres_utf8": 2043
+        },
+        {
+          "arquivo": "src/validacao.js",
+          "categoria": "codigo",
+          "linhas_lf": 41,
+          "bytes_lf": 2357,
+          "caracteres_utf8": 2350
+        },
+        {
+          "arquivo": "test/ao-vivo.test.js",
+          "categoria": "teste",
+          "linhas_lf": 54,
+          "bytes_lf": 3020,
+          "caracteres_utf8": 3001
+        },
+        {
+          "arquivo": "test/unidade.test.js",
+          "categoria": "teste",
+          "linhas_lf": 505,
+          "bytes_lf": 27075,
+          "caracteres_utf8": 26979
+        },
+        {
+          "arquivo": "wrangler.jsonc",
+          "categoria": "infraestrutura",
+          "linhas_lf": 14,
+          "bytes_lf": 566,
+          "caracteres_utf8": 564
+        }
+      ]
+    },
+    "excluidos_auditoria": {
+      "totais": {
+        "arquivos": 1,
+        "linhas_lf": 202,
+        "bytes_lf": 11342,
+        "caracteres_utf8": 11342
+      },
+      "arquivos": [
+        {
+          "arquivo": "LICENSE",
+          "categoria": "licenca",
+          "linhas_lf": 202,
+          "bytes_lf": 11342,
+          "caracteres_utf8": 11342,
+          "motivo": "Texto integral padrão da Apache License 2.0 (202 linhas), sem lógica executável nem configuração."
+        }
+      ]
+    },
+    "artefatos_locais_fora_do_git": [
+      {
+        "caminho": "node_modules/",
+        "motivo": "Dependências locais ignoradas em .gitignore."
+      },
+      {
+        "caminho": ".wrangler/",
+        "motivo": "Estado local temporário do Wrangler ignorado em .gitignore."
+      }
+    ],
+    "fora_da_cobertura_externa": [
+      "API pública do Comex Stat (https://api-comexstat.mdic.gov.br)",
+      "Cloudflare Workers runtime (compatibility_date 2026-10-23) e Cache API (caches.default)",
+      "wrangler@4.166.0 (executado via npx --yes no script deploy)",
+      "Node.js ESM (node:test, node:assert/strict, node:fs)"
+    ]
+  }
+}
