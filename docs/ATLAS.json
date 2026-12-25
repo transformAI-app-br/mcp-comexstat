@@ -1813,7 +1813,7 @@
         "./validacao.js"
       ],
       "o_que_faz": "Valida argumentos contra o JSON Schema, traduz filtros de UF/município/métricas/detalhamento para o formato da API do MDIC (deduplicando e canonizando ordem na chave de cache via chaveConsulta), consulta a edição (/dates/updated) antes dos dados para amarrar cache e procedência à mesma edição do MDIC, normaliza campos/números, aplica descoberta progressiva (resumo com top N categorias em US$ FOB ou primeira métrica presente + outros, contabilizando também linhas cortadas acima de 500 sem perda silenciosa) e anexa procedência completa com consultado_em no instante real da coleta, traduções e avisos de cópia vencida.",
-      "por_que": "Comentários src/ferramentas.js:1,13,50-51,118,275 e commits e36ec9d (interface com procedência), abde50c / PR #1 (descoberta progressiva para reduzir volume de contexto), bf48eab / PR #4 (remoção de mapaCidades em memória e registro de cópias vencidas na procedência) e bdbed9f / PR #6 / card #1971 (acoplamento do cache à edição do MDIC, canonização/deduplicação de filtros e preservação de consultado_em real).",
+      "por_que": "Comentários src/ferramentas.js:1,13,72-73,152,309 e commits e36ec9d (interface com procedência), abde50c / PR #1 (descoberta progressiva para reduzir volume de contexto), bf48eab / PR #4 (remoção de mapaCidades em memória e registro de cópias vencidas na procedência) e bdbed9f / PR #6 / card #1971 (acoplamento do cache à edição do MDIC, canonização/deduplicação de filtros e preservação de consultado_em real).",
       "simbolos": [
         {
           "arquivo": "src/ferramentas.js",
@@ -2987,9 +2987,9 @@
   "manifesto_cobertura": {
     "totais_versionados": {
       "arquivos": 18,
-      "linhas_lf": 2757,
-      "bytes_lf": 122822,
-      "caracteres_utf8": 122048
+      "linhas_lf": 2947,
+      "bytes_lf": 131696,
+      "caracteres_utf8": 130885
     },
     "incluidos_auditoria": {
       "arquivos": 17,
@@ -3019,12 +3019,6 @@
       "wrangler@4.166.0 (executado via npx --yes no script deploy)",
       "Node.js ESM (node:test, node:assert/strict, node:fs)"
     ],
-    "total_versionado": {
-      "arquivos": 18,
-      "linhas_lf": 2947,
-      "bytes_lf": 131696,
-      "caracteres_utf8": 130885
-    },
     "incluidos_sem_testes": {
       "arquivos": 15,
       "linhas_lf": 2042,
