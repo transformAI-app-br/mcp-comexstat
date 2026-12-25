@@ -37,7 +37,13 @@ export async function tratarRest(req, contexto) {
       return json({ erro: 'Corpo JSON inválido.' }, 400);
     }
   }
-  const { resultado, erro, tipo } = await executar(ferramenta, args, contexto);
-  if (erro) return json({ erro }, tipo === 'fonte' ? 502 : 400);
-  return json(resultado);
+  try {
+    const { resultado, erro, tipo } = await executar(ferramenta, args, contexto);
+    if (erro) return json({ erro }, tipo === 'fonte' ? 502 : 400);
+    return json(resultado);
+  } catch (erro) {
+    if (erro instanceof SyntaxError) return json({ erro: 'O Comex Stat devolveu uma resposta inválida.' }, 502);
+    console.error('erro na REST', req.method, sub, String(erro));
+    return json({ erro: 'Erro interno.' }, 500);
+  }
 }

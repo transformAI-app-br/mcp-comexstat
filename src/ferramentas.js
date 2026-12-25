@@ -29,6 +29,14 @@ const CAMPO = {
   metricFOB: 'fob_usd', metricKG: 'kg', metricStatistic: 'quantidade', metricFreight: 'frete_usd', metricInsurance: 'seguro_usd', metricCIF: 'cif_usd',
 };
 const NUMERICOS = new Set(['fob_usd', 'kg', 'quantidade', 'frete_usd', 'seguro_usd', 'cif_usd']);
+const ROTULO_METRICA = {
+  fob_usd: 'US$ FOB',
+  kg: 'kg',
+  quantidade: 'quantidade',
+  frete_usd: 'US$ frete',
+  seguro_usd: 'US$ seguro',
+  cif_usd: 'US$ CIF',
+};
 
 function normalizarLinha(linha) {
   const saida = {};
@@ -47,33 +55,59 @@ function somar(linhas) {
   return totais;
 }
 
+function chaveCategoria(linha) {
+  return JSON.stringify(Object.entries(linha).filter(([k]) => !TEMPO.has(k) && !NUMERICOS.has(k)));
+}
+
+function campoOrdenacao(linhas, args) {
+  const candidatas = args.metricas?.length
+    ? args.metricas.map((m) => CAMPO[METRICA[m]])
+    : ['fob_usd', 'kg'];
+  if (candidatas.includes('fob_usd') && linhas.some((l) => l.fob_usd !== undefined)) return 'fob_usd';
+  return candidatas.find((c) => linhas.some((l) => l[c] !== undefined))
+    ?? [...NUMERICOS].find((c) => linhas.some((l) => l[c] !== undefined))
+    ?? 'fob_usd';
+}
+
 // Categoria = tudo o que não é tempo nem métrica (país, produto, município...). As categorias vêm da maior para
-// a menor em US$ FOB no período; dentro de cada uma, as linhas em ordem cronológica. No resumo, só as maiores.
+// a menor em US$ FOB (ou na primeira métrica presente) no período; dentro de cada uma, as linhas em ordem cronológica.
 function resumir(linhas, args) {
+  const campoOrdem = campoOrdenacao(linhas, args);
+  const rotulo = ROTULO_METRICA[campoOrdem] ?? campoOrdem;
   const categorias = new Map();
   for (const l of linhas) {
-    const chave = JSON.stringify(Object.entries(l).filter(([k]) => !TEMPO.has(k) && !NUMERICOS.has(k)));
-    const c = categorias.get(chave) ?? { fob: 0, linhas: [] };
-    c.fob += l.fob_usd ?? 0;
+    const chave = chaveCategoria(l);
+    const c = categorias.get(chave) ?? { valor: 0, linhas: [] };
+    c.valor += l[campoOrdem] ?? 0;
     c.linhas.push(l);
     categorias.set(chave, c);
   }
-  const ordem = [...categorias.values()].sort((a, b) => b.fob - a.fob);
+  const ordem = [...categorias.values()].sort((a, b) => b.valor - a.valor);
   const cronologica = (a, b) => String(a.ano ?? '').localeCompare(String(b.ano ?? '')) || Number(a.mes ?? 0) - Number(b.mes ?? 0);
   const n = completo(args) ? ordem.length : (args.limite ?? LIMITE_RESUMO);
   const mostradas = ordem.slice(0, n).flatMap((c) => c.linhas.sort(cronologica));
+  const exibidas = mostradas.slice(0, MAX_LINHAS);
+  const cortadas = mostradas.slice(MAX_LINHAS);
   const resto = ordem.slice(n);
+  const omitidas = [...cortadas, ...resto.flatMap((c) => c.linhas)];
+  const truncado = cortadas.length > 0;
   const saida = {
     total_linhas: linhas.length,
     categorias: ordem.length,
     totais: somar(linhas),
-    linhas: mostradas.slice(0, MAX_LINHAS),
-    truncado: mostradas.length > MAX_LINHAS,
+    linhas: exibidas,
+    truncado,
   };
-  if (resto.length) {
-    const linhasResto = resto.flatMap((c) => c.linhas);
-    saida.outros = { categorias: resto.length, linhas: linhasResto.length, ...somar(linhasResto) };
-    saida.aviso = `Resumo: as ${n} maiores categorias em US$ FOB; as outras ${resto.length} estão somadas em "outros". Para todas, peça detalhe "completo".`;
+  if (omitidas.length) {
+    const categoriasOmitidas = new Set(omitidas.map(chaveCategoria)).size;
+    saida.outros = { categorias: categoriasOmitidas, linhas: omitidas.length, ...somar(omitidas) };
+    if (truncado && resto.length) {
+      saida.aviso = `Resumo: as ${n} maiores categorias em ${rotulo}, limitadas às primeiras ${MAX_LINHAS} linhas; as ${omitidas.length} linhas restantes (incluindo ${resto.length} categorias fora do resumo) estão somadas em "outros". Filtre o período ou os códigos para ver todas.`;
+    } else if (truncado) {
+      saida.aviso = `Resultado truncado em ${MAX_LINHAS} linhas; as outras ${omitidas.length} linhas estão somadas em "outros". Filtre o período ou os códigos para ver todas.`;
+    } else {
+      saida.aviso = `Resumo: as ${n} maiores categorias em ${rotulo}; as outras ${resto.length} estão somadas em "outros". Para todas, peça detalhe "completo".`;
+    }
   }
   return saida;
 }

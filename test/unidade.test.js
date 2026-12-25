@@ -503,3 +503,147 @@ test('cache: deduplicação e ordenação de filtros, detalhes e métricas acert
   assert.equal(chamadasCities, 2);
   assert.equal(m4.procedencia.consultado_em, m3.procedencia.consultado_em);
 });
+
+test('C-01: resumir ordena pela métrica pedida quando fob não é solicitado e ajusta o aviso', async () => {
+  const cliente = {
+    async obter(caminho, { corpo = null } = {}) {
+      if (caminho.includes('/dates/updated')) return { success: true, data: { updated: '2026-11-06', year: '2026', monthNumber: '10' } };
+      if (corpo?.metrics?.includes('metricCIF')) {
+        return { success: true, data: { list: [
+          { year: '2025', country: 'França', metricCIF: '50' },
+          { year: '2025', country: 'Japão', metricCIF: '400' },
+          { year: '2025', country: 'Itália', metricCIF: '150' },
+        ] } };
+      }
+      return { success: true, data: { list: [
+        { year: '2025', country: 'Estados Unidos', metricKG: '10' },
+        { year: '2025', country: 'China', metricKG: '500' },
+        { year: '2025', country: 'Alemanha', metricKG: '200' },
+      ] } };
+    },
+  };
+  const app = criarApp({ cliente });
+  const rKg = (await chamarFerramenta(app, 'consultar_comercio', {
+    ...CONSULTA, detalhar_por: ['pais'], metricas: ['kg'], limite: 1,
+  })).structuredContent;
+  assert.deepEqual(rKg.linhas.map((l) => l.pais), ['China']);
+  assert.deepEqual(rKg.outros, { categorias: 2, linhas: 2, kg: 210 });
+  assert.equal(rKg.totais.kg, 710);
+  assert.match(rKg.aviso, /em kg/);
+  assert.doesNotMatch(rKg.aviso, /US\$ FOB/);
+
+  const rCif = (await chamarFerramenta(app, 'consultar_comercio', {
+    ...CONSULTA, fluxo: 'importacao', detalhar_por: ['pais'], metricas: ['cif'], limite: 1,
+  })).structuredContent;
+  assert.deepEqual(rCif.linhas.map((l) => l.pais), ['Japão']);
+  assert.deepEqual(rCif.outros, { categorias: 2, linhas: 2, cif_usd: 200 });
+  assert.match(rCif.aviso, /em US\$ CIF/);
+  assert.doesNotMatch(rCif.aviso, /US\$ FOB/);
+});
+
+test('C-02: truncamento acima de 500 linhas contabiliza linhas cortadas em outros sem perda silenciosa', async () => {
+  const lista = [];
+  // 10 maiores categorias com 60 linhas cada = 600 linhas; + 2 categorias menores com 5 linhas cada = 10 linhas (total 610).
+  for (let p = 1; p <= 10; p++) {
+    for (let i = 0; i < 60; i++) {
+      const ano = String(2020 + Math.floor(i / 12));
+      const mes = String((i % 12) + 1);
+      lista.push({ year: ano, monthNumber: mes, country: `Pais${p}`, metricFOB: String(100 - p), metricKG: '10' });
+    }
+  }
+  for (let p = 11; p <= 12; p++) {
+    for (let i = 0; i < 5; i++) {
+      lista.push({ year: '2025', monthNumber: String(i + 1), country: `Pais${p}`, metricFOB: '1', metricKG: '1' });
+    }
+  }
+  const cliente = {
+    async obter(caminho) {
+      if (caminho.includes('/dates/updated')) return { success: true, data: { updated: '2026-11-06', year: '2026', monthNumber: '10' } };
+      return { success: true, data: { list: lista } };
+    },
+  };
+  const app = criarApp({ cliente });
+
+  const resumo = (await chamarFerramenta(app, 'consultar_comercio', {
+    ...CONSULTA, detalhar_por: ['pais'], por_mes: true, limite: 10,
+  })).structuredContent;
+  assert.equal(resumo.truncado, true);
+  assert.equal(resumo.linhas.length, 500);
+  assert.equal(resumo.total_linhas, 610);
+  assert.equal(resumo.outros.linhas, 110);
+  const somaExibidasResumo = resumo.linhas.reduce((s, l) => s + l.fob_usd, 0);
+  assert.equal(somaExibidasResumo + resumo.outros.fob_usd, resumo.totais.fob_usd);
+  const kgExibidosResumo = resumo.linhas.reduce((s, l) => s + l.kg, 0);
+  assert.equal(kgExibidosResumo + resumo.outros.kg, resumo.totais.kg);
+  assert.match(resumo.aviso, /500 linhas/);
+
+  const completoRes = (await chamarFerramenta(app, 'consultar_comercio', {
+    ...CONSULTA, detalhar_por: ['pais'], por_mes: true, detalhe: 'completo',
+  })).structuredContent;
+  assert.equal(completoRes.truncado, true);
+  assert.equal(completoRes.linhas.length, 500);
+  assert.equal(completoRes.outros.linhas, 110);
+  const somaExibidasComp = completoRes.linhas.reduce((s, l) => s + l.fob_usd, 0);
+  assert.equal(somaExibidasComp + completoRes.outros.fob_usd, completoRes.totais.fob_usd);
+  assert.match(completoRes.aviso, /500 linhas/);
+});
+
+test('C-03: validação de integer rejeita limite inválido e aceita limites entre 1 e 500', async () => {
+  const cliente = clienteFalso();
+  const app = criarApp({ cliente });
+  const invalidos = [
+    [-1, /no mínimo 1/],
+    [0, /no mínimo 1/],
+    [501, /no máximo 500/],
+    [1.5, /número inteiro/],
+    ['10', /número inteiro/],
+    ['abc', /número inteiro/],
+    [null, /número inteiro/],
+  ];
+  for (const [limite, esperado] of invalidos) {
+    const r = await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, limite });
+    assert.equal(r.isError, true, `limite=${JSON.stringify(limite)}`);
+    assert.match(r.content[0].text, esperado);
+    const rest = await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/municipios', {
+      method: 'POST', body: JSON.stringify({ ...CONSULTA, limite }),
+    }));
+    assert.equal(rest.status, 400, `REST limite=${JSON.stringify(limite)}`);
+  }
+  assert.equal(cliente.chamadas.length, 0);
+
+  for (const limite of [1, 500]) {
+    const ok = await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, limite });
+    assert.notEqual(ok.isError, true, `limite válido=${limite}`);
+  }
+});
+
+test('C-04: REST trata SyntaxError de resposta 2xx não-JSON do MDIC como 502 JSON com CORS sem mascarar com cópia', async (t) => {
+  const respostas = clienteFalso();
+  let devolverHtml = false;
+  const { cliente, avancar } = ambienteCache(t, async (url) => {
+    const caminho = new URL(url).pathname;
+    if (devolverHtml && caminho === '/general') {
+      return new Response('<html>Manutenção</html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+    }
+    return Response.json(await respostas.obter(caminho));
+  });
+  const app = criarApp({ cliente });
+
+  const ok = await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/comercio', {
+    method: 'POST', body: JSON.stringify(CONSULTA),
+  }));
+  assert.equal(ok.status, 200);
+
+  // Mesmo com cópia vencida no cache, 2xx não-JSON não cai na cópia (INV-07) e na REST vira 502 JSON + CORS.
+  avancar(6 * HORA);
+  devolverHtml = true;
+  const falha = await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/comercio', {
+    method: 'POST', body: JSON.stringify(CONSULTA),
+  }));
+  assert.equal(falha.status, 502);
+  assert.match(falha.headers.get('Content-Type') ?? '', /application\/json/);
+  assert.equal(falha.headers.get('Access-Control-Allow-Origin'), '*');
+  const corpo = await falha.json();
+  assert.equal(typeof corpo.erro, 'string');
+  assert.ok(corpo.erro.length > 0);
+});
