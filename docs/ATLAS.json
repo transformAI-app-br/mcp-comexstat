@@ -145,7 +145,7 @@
         ]
       },
       "descoberta_progressiva": {
-        "descricao": "Consultas comerciais retornam por padrão (detalhe=\"resumo\") os totais integrais, as 10 maiores categorias em US$ FOB (ou args.limite) com série cronológica interna e o restante consolidado em \"outros\". Com detalhe=\"completo\", retorna todas as categorias até o teto de 500 linhas e inclui como_refazer e especificacao na procedência. Em buscar_produto, limita NCM e SH6 a 10 itens no resumo e 30 no completo.",
+        "descricao": "Consultas comerciais retornam por padrão (detalhe=\"resumo\") os totais integrais, as 10 maiores categorias ordenadas em US$ FOB (ou na primeira métrica presente quando fob não é pedido) ou por args.limite, com série cronológica interna e o restante consolidado em \"outros\". Com detalhe=\"completo\", retorna todas as categorias até o teto de 500 linhas e inclui como_refazer e especificacao na procedência; se houver truncamento acima de 500 linhas, as linhas cortadas também são contabilizadas em \"outros\" com aviso explícito, preservando linhas + outros === totais. Em buscar_produto, limita NCM e SH6 a 10 itens no resumo e 30 no completo.",
         "origens": [
           {
             "arquivo": "src/ferramentas.js",
@@ -161,21 +161,21 @@
           },
           {
             "arquivo": "src/ferramentas.js",
-            "linha": 52,
+            "linha": 74,
             "simbolo": "function resumir(",
-            "referencia": "src/ferramentas.js:52"
+            "referencia": "src/ferramentas.js:74"
           },
           {
             "arquivo": "src/ferramentas.js",
-            "linha": 100,
+            "linha": 153,
             "simbolo": "function procedencia(",
-            "referencia": "src/ferramentas.js:119"
+            "referencia": "src/ferramentas.js:153"
           },
           {
             "arquivo": "src/ferramentas.js",
-            "linha": 134,
+            "linha": 186,
             "simbolo": "async buscar_produto(",
-            "referencia": "src/ferramentas.js:152"
+            "referencia": "src/ferramentas.js:186"
           }
         ]
       },
@@ -203,15 +203,15 @@
           },
           {
             "arquivo": "src/comexstat.js",
-            "linha": 18,
+            "linha": 19,
             "simbolo": "export function criarCliente(",
             "referencia": "src/comexstat.js:19"
           },
           {
             "arquivo": "src/ferramentas.js",
-            "linha": 255,
+            "linha": 318,
             "simbolo": "aoUsarCopia:",
-            "referencia": "src/ferramentas.js:284"
+            "referencia": "src/ferramentas.js:318"
           }
         ]
       },
@@ -220,15 +220,15 @@
         "origens": [
           {
             "arquivo": "src/ferramentas.js",
-            "linha": 100,
+            "linha": 153,
             "simbolo": "function procedencia(",
-            "referencia": "src/ferramentas.js:119"
+            "referencia": "src/ferramentas.js:153"
           },
           {
             "arquivo": "src/ferramentas.js",
-            "linha": 259,
+            "linha": 325,
             "simbolo": "resultado.procedencia ??= {}",
-            "referencia": "src/ferramentas.js:291"
+            "referencia": "src/ferramentas.js:325"
           },
           {
             "arquivo": "openapi.json",
@@ -265,9 +265,9 @@
         "descricao": "Códigos UF e município IBGE são sempre traduzidos antes do envio ao MDIC; códigos de município retornados são convertidos de volta para IBGE e traduções efetivas vão para procedencia.traducoes.",
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 114,
+          "linha": 167,
           "simbolo": "function filtrosUf(",
-          "referencia": "src/ferramentas.js:133"
+          "referencia": "src/ferramentas.js:167"
         }
       },
       {
@@ -285,9 +285,9 @@
         "descricao": "Os totais numéricos (totais) sempre somam o conjunto inteiro retornado pela fonte, independentemente de detalhe ser resumo ou completo.",
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 69,
+          "linha": 97,
           "simbolo": "totais: somar(linhas)",
-          "referencia": "src/ferramentas.js:69"
+          "referencia": "src/ferramentas.js:97"
         }
       },
       {
@@ -295,9 +295,9 @@
         "descricao": "A consulta exata feita ao MDIC (consulta.endpoint e consulta.corpo) acompanha todas as respostas comerciais nos modos resumo e completo.",
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 103,
+          "linha": 156,
           "simbolo": "consulta: { endpoint:",
-          "referencia": "src/ferramentas.js:122"
+          "referencia": "src/ferramentas.js:156"
         }
       },
       {
@@ -305,7 +305,7 @@
         "descricao": "Cópia de contingência só é entregue se tiver no máximo 30 dias (RETENCAO) e nunca mascara JSON corrompido em resposta HTTP 2xx (SyntaxError propaga erro).",
         "origem": {
           "arquivo": "src/comexstat.js",
-          "linha": 42,
+          "linha": 50,
           "simbolo": "if (resposta?.ok && erro instanceof SyntaxError) throw erro;",
           "referencia": "src/comexstat.js:50"
         }
@@ -325,22 +325,13 @@
         "descricao": "A lista de municípios (/tables/cities) não fica em variável global de módulo: passa pelo cliente com cache de 24 h para refletir cópia vencida em cada consulta.",
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 123,
+          "linha": 175,
           "simbolo": "async function cidadesPorNome(",
-          "referencia": "src/ferramentas.js:141"
+          "referencia": "src/ferramentas.js:175"
         }
       }
     ],
     "observacoes_factuais_head": [
-      {
-        "descricao": "src/validacao.js não possui ramo para type === \"integer\" (nem checa minimum/maximum), portanto o parâmetro limite declarado em ferramentas.json passa sem validação de tipo ou faixa.",
-        "origem": {
-          "arquivo": "src/validacao.js",
-          "linha": 38,
-          "simbolo": "return valor;",
-          "referencia": "src/validacao.js:38"
-        }
-      },
       {
         "descricao": "Versão de contrato está em 0.2.0 (package.json, server.json, openapi.json, src/mcp.js), mas src/comexstat.js envia User-Agent 0.1 e README.md ainda exibe \"versão 0.1.0\".",
         "origem": {
@@ -572,9 +563,9 @@
         },
         "implementacao": {
           "arquivo": "src/ferramentas.js",
-          "linha": 129,
+          "linha": 181,
           "simbolo": "async atualizacao(",
-          "referencia": "src/ferramentas.js:147"
+          "referencia": "src/ferramentas.js:181"
         },
         "definicao_contrato": {
           "arquivo": "ferramentas.json",
@@ -630,9 +621,9 @@
         },
         "implementacao": {
           "arquivo": "src/ferramentas.js",
-          "linha": 134,
+          "linha": 186,
           "simbolo": "async buscar_produto(",
-          "referencia": "src/ferramentas.js:152"
+          "referencia": "src/ferramentas.js:186"
         },
         "definicao_contrato": {
           "arquivo": "ferramentas.json",
@@ -676,9 +667,9 @@
         },
         "implementacao": {
           "arquivo": "src/ferramentas.js",
-          "linha": 159,
+          "linha": 211,
           "simbolo": "async buscar_pais(",
-          "referencia": "src/ferramentas.js:177"
+          "referencia": "src/ferramentas.js:211"
         },
         "definicao_contrato": {
           "arquivo": "ferramentas.json",
@@ -894,9 +885,9 @@
         },
         "implementacao": {
           "arquivo": "src/ferramentas.js",
-          "linha": 173,
+          "linha": 225,
           "simbolo": "async consultar_comercio(",
-          "referencia": "src/ferramentas.js:191"
+          "referencia": "src/ferramentas.js:225"
         },
         "definicao_contrato": {
           "arquivo": "ferramentas.json",
@@ -1065,9 +1056,9 @@
         },
         "implementacao": {
           "arquivo": "src/ferramentas.js",
-          "linha": 202,
+          "linha": 260,
           "simbolo": "async consultar_municipios(",
-          "referencia": "src/ferramentas.js:226"
+          "referencia": "src/ferramentas.js:260"
         },
         "definicao_contrato": {
           "arquivo": "ferramentas.json",
@@ -1166,7 +1157,7 @@
           "tipo": "Web Crypto API",
           "origem": {
             "arquivo": "src/comexstat.js",
-            "linha": 11,
+            "linha": 12,
             "simbolo": "crypto.subtle.digest",
             "referencia": "src/comexstat.js:12"
           },
@@ -1215,9 +1206,9 @@
         "retencao_copia_segundos": 2592000,
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 94,
+          "linha": 147,
           "simbolo": "async function atualizacaoDe(",
-          "referencia": "src/ferramentas.js:113"
+          "referencia": "src/ferramentas.js:147"
         },
         "finalidade": "Obtém data da última atualização e último mês fechado dos dados gerais (usado em atualizacao e consultar_comercio)."
       },
@@ -1228,9 +1219,9 @@
         "retencao_copia_segundos": 2592000,
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 130,
+          "linha": 182,
           "simbolo": "atualizacaoDe(cliente, 'cities')",
-          "referencia": "src/ferramentas.js:148"
+          "referencia": "src/ferramentas.js:182"
         },
         "finalidade": "Obtém data da última atualização e último mês fechado dos dados por município (usado em atualizacao e consultar_municipios)."
       },
@@ -1241,9 +1232,9 @@
         "retencao_copia_segundos": 2592000,
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 139,
+          "linha": 191,
           "simbolo": "/tables/ncm?language=pt&search=",
-          "referencia": "src/ferramentas.js:157"
+          "referencia": "src/ferramentas.js:191"
         },
         "finalidade": "Pesquisa códigos NCM de 8 dígitos por descrição em buscar_produto."
       },
@@ -1254,9 +1245,9 @@
         "retencao_copia_segundos": 2592000,
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 140,
+          "linha": 192,
           "simbolo": "/tables/hs?language=pt&search=",
-          "referencia": "src/ferramentas.js:158"
+          "referencia": "src/ferramentas.js:192"
         },
         "finalidade": "Pesquisa códigos SH6 (e deriva mapas SH4 e SH2) por descrição em buscar_produto."
       },
@@ -1267,9 +1258,9 @@
         "retencao_copia_segundos": 2592000,
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 161,
+          "linha": 213,
           "simbolo": "/tables/countries?language=pt&search=",
-          "referencia": "src/ferramentas.js:179"
+          "referencia": "src/ferramentas.js:213"
         },
         "finalidade": "Pesquisa códigos de países pelo nome em buscar_pais."
       },
@@ -1280,9 +1271,9 @@
         "retencao_copia_segundos": 2592000,
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 162,
+          "linha": 214,
           "simbolo": "/tables/economic-blocks?language=pt",
-          "referencia": "src/ferramentas.js:180"
+          "referencia": "src/ferramentas.js:214"
         },
         "finalidade": "Obtém tabela completa de blocos econômicos e filtra localmente sem acentos em buscar_pais."
       },
@@ -1293,9 +1284,9 @@
         "retencao_copia_segundos": 2592000,
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 124,
+          "linha": 176,
           "simbolo": "/tables/cities?language=pt&page=1&perPage=10000",
-          "referencia": "src/ferramentas.js:142"
+          "referencia": "src/ferramentas.js:176"
         },
         "finalidade": "Mapeia texto \"Município - UF\" para código IBGE de 7 dígitos quando consultar_municipios detalha por municipio."
       },
@@ -1306,9 +1297,9 @@
         "retencao_copia_segundos": 2592000,
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 195,
+          "linha": 247,
           "simbolo": "const caminho = '/general?language=pt';",
-          "referencia": "src/ferramentas.js:213"
+          "referencia": "src/ferramentas.js:247"
         },
         "finalidade": "Consulta dados gerais de exportação ou importação desde 1997 em consultar_comercio."
       },
@@ -1319,9 +1310,9 @@
         "retencao_copia_segundos": 2592000,
         "origem": {
           "arquivo": "src/ferramentas.js",
-          "linha": 227,
+          "linha": 285,
           "simbolo": "const caminho = '/cities?language=pt';",
-          "referencia": "src/ferramentas.js:251"
+          "referencia": "src/ferramentas.js:285"
         },
         "finalidade": "Consulta dados municipais de exportação ou importação desde 1997 em consultar_municipios."
       }
@@ -1788,19 +1779,19 @@
         },
         {
           "arquivo": "src/comexstat.js",
-          "linha": 8,
+          "linha": 9,
           "simbolo": "export class ErroFonte",
           "referencia": "src/comexstat.js:9"
         },
         {
           "arquivo": "src/comexstat.js",
-          "linha": 10,
+          "linha": 11,
           "simbolo": "async function sha256(",
           "referencia": "src/comexstat.js:11"
         },
         {
           "arquivo": "src/comexstat.js",
-          "linha": 18,
+          "linha": 19,
           "simbolo": "export function criarCliente(",
           "referencia": "src/comexstat.js:19"
         }
@@ -1810,9 +1801,9 @@
       "arquivo": "src/ferramentas.js",
       "categoria": "codigo",
       "incluido_auditoria": true,
-      "linhas_lf": 300,
-      "bytes_lf": 14193,
-      "caracteres_utf8": 14119,
+      "linhas_lf": 334,
+      "bytes_lf": 15716,
+      "caracteres_utf8": 15635,
       "entradas": "Nome da ferramenta, argumentos brutos e contexto { cliente }; definições de ferramentas.json",
       "saidas": "Reexportação de definicoes e função executar() retornando { resultado } ou { erro, tipo }",
       "dependencias": [
@@ -1821,8 +1812,8 @@
         "./codigos.js",
         "./validacao.js"
       ],
-      "o_que_faz": "Valida argumentos contra o JSON Schema, traduz filtros de UF/município/métricas/detalhamento para o formato da API do MDIC (deduplicando e canonizando ordem na chave de cache via chaveConsulta), consulta a edição (/dates/updated) antes dos dados para amarrar cache e procedência à mesma edição do MDIC, normaliza campos/números, aplica descoberta progressiva (resumo com top N categorias em FOB + outros vs completo até 500 linhas) e anexa procedência completa com consultado_em no instante real da coleta, traduções e avisos de cópia vencida.",
-      "por_que": "Comentários src/ferramentas.js:1,13,50-51,118,275 e commits e36ec9d (interface com procedência), abde50c / PR #1 (descoberta progressiva para reduzir volume de contexto), bf48eab / PR #4 (remoção de mapaCidades em memória e registro de cópias vencidas na procedência) e bdbed9f / PR #6 / card #1971 (acoplamento do cache à edição do MDIC, canonização/deduplicação de filtros e preservação de consultado_em real).",
+      "o_que_faz": "Valida argumentos contra o JSON Schema, traduz filtros de UF/município/métricas/detalhamento para o formato da API do MDIC (deduplicando e canonizando ordem na chave de cache via chaveConsulta), consulta a edição (/dates/updated) antes dos dados para amarrar cache e procedência à mesma edição do MDIC, normaliza campos/números, aplica descoberta progressiva (resumo com top N categorias em US$ FOB ou primeira métrica presente + outros, contabilizando também linhas cortadas acima de 500 sem perda silenciosa) e anexa procedência completa com consultado_em no instante real da coleta, traduções e avisos de cópia vencida.",
+      "por_que": "Comentários src/ferramentas.js:1,13,72-73,152,309 e commits e36ec9d (interface com procedência), abde50c / PR #1 (descoberta progressiva para reduzir volume de contexto), bf48eab / PR #4 (remoção de mapaCidades em memória e registro de cópias vencidas na procedência) e bdbed9f / PR #6 / card #1971 (acoplamento do cache à edição do MDIC, canonização/deduplicação de filtros e preservação de consultado_em real).",
       "simbolos": [
         {
           "arquivo": "src/ferramentas.js",
@@ -1838,73 +1829,75 @@
         },
         {
           "arquivo": "src/ferramentas.js",
-          "linha": 33,
+          "linha": 41,
           "simbolo": "function normalizarLinha(",
-          "referencia": "src/ferramentas.js:33"
+          "referencia": "src/ferramentas.js:41"
         },
         {
           "arquivo": "src/ferramentas.js",
-          "linha": 42,
+          "linha": 50,
           "simbolo": "function somar(",
-          "referencia": "src/ferramentas.js:42"
+          "referencia": "src/ferramentas.js:50"
         },
         {
           "arquivo": "src/ferramentas.js",
-          "linha": 52,
+          "linha": 74,
           "simbolo": "function resumir(",
-          "referencia": "src/ferramentas.js:52"
+          "referencia": "src/ferramentas.js:74"
         },
         {
+          "arquivo": "src/ferramentas.js",
+          "linha": 119,
           "simbolo": "function chaveConsulta(",
-          "ref": "src/ferramentas.js:85"
-        },
-        {
-          "arquivo": "src/ferramentas.js",
-          "linha": 81,
-          "simbolo": "function conferirPeriodo(",
-          "referencia": "src/ferramentas.js:100"
-        },
-        {
-          "arquivo": "src/ferramentas.js",
-          "linha": 85,
-          "simbolo": "function metricasDe(",
-          "referencia": "src/ferramentas.js:104"
-        },
-        {
-          "arquivo": "src/ferramentas.js",
-          "linha": 94,
-          "simbolo": "async function atualizacaoDe(",
-          "referencia": "src/ferramentas.js:113"
-        },
-        {
-          "arquivo": "src/ferramentas.js",
-          "linha": 100,
-          "simbolo": "function procedencia(",
           "referencia": "src/ferramentas.js:119"
         },
         {
           "arquivo": "src/ferramentas.js",
-          "linha": 114,
+          "linha": 134,
+          "simbolo": "function conferirPeriodo(",
+          "referencia": "src/ferramentas.js:134"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 138,
+          "simbolo": "function metricasDe(",
+          "referencia": "src/ferramentas.js:138"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 147,
+          "simbolo": "async function atualizacaoDe(",
+          "referencia": "src/ferramentas.js:147"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 153,
+          "simbolo": "function procedencia(",
+          "referencia": "src/ferramentas.js:153"
+        },
+        {
+          "arquivo": "src/ferramentas.js",
+          "linha": 167,
           "simbolo": "function filtrosUf(",
-          "referencia": "src/ferramentas.js:133"
+          "referencia": "src/ferramentas.js:167"
         },
         {
           "arquivo": "src/ferramentas.js",
-          "linha": 123,
+          "linha": 175,
           "simbolo": "async function cidadesPorNome(",
-          "referencia": "src/ferramentas.js:141"
+          "referencia": "src/ferramentas.js:175"
         },
         {
           "arquivo": "src/ferramentas.js",
-          "linha": 128,
+          "linha": 180,
           "simbolo": "const executores = {",
-          "referencia": "src/ferramentas.js:146"
+          "referencia": "src/ferramentas.js:180"
         },
         {
           "arquivo": "src/ferramentas.js",
-          "linha": 247,
+          "linha": 310,
           "simbolo": "export async function executar(",
-          "referencia": "src/ferramentas.js:276"
+          "referencia": "src/ferramentas.js:310"
         }
       ]
     },
@@ -2008,17 +2001,17 @@
       "arquivo": "src/rest.js",
       "categoria": "codigo",
       "incluido_auditoria": true,
-      "linhas_lf": 43,
-      "bytes_lf": 2045,
-      "caracteres_utf8": 2043,
+      "linhas_lf": 49,
+      "bytes_lf": 2311,
+      "caracteres_utf8": 2308,
       "entradas": "Request HTTP sob /api/v1/comexstat e contexto { cliente }; contrato estático openapi.json",
-      "saidas": "Respostas JSON formatadas com CORS (200/400/404/502), preflight 204 e redirecionamento 302 na raiz",
+      "saidas": "Respostas JSON formatadas com CORS (200/400/404/500/502), preflight 204 e redirecionamento 302 na raiz",
       "dependencias": [
         "../openapi.json",
         "./ferramentas.js",
         "./mcp.js"
       ],
-      "o_que_faz": "Mapeia 5 rotas REST às mesmas ferramentas do MCP (GET /atualizacao, GET /produtos, GET /paises, POST /comercio, POST /municipios), serve GET /openapi.json com Cache-Control: private, no-cache, redireciona GET / para a documentação e converte erros de entrada em 400 e de fonte em 502.",
+      "o_que_faz": "Mapeia 5 rotas REST às mesmas ferramentas do MCP (GET /atualizacao, GET /produtos, GET /paises, POST /comercio, POST /municipios), serve GET /openapi.json com Cache-Control: private, no-cache, redireciona GET / para a documentação, converte erros de entrada em 400 e de fonte em 502 e trata SyntaxError de resposta 2xx não-JSON do MDIC como HTTP 502 JSON com CORS (demais erros inesperados como HTTP 500 JSON com CORS).",
       "por_que": "Comentário src/rest.js:1, commits e36ec9d (paridade REST com MCP), abde50c / PR #1 (query param detalhe em /produtos) e fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache em /openapi.json).",
       "simbolos": [
         {
@@ -2057,15 +2050,15 @@
       "arquivo": "src/validacao.js",
       "categoria": "codigo",
       "incluido_auditoria": true,
-      "linhas_lf": 41,
-      "bytes_lf": 2357,
-      "caracteres_utf8": 2350,
+      "linhas_lf": 47,
+      "bytes_lf": 2836,
+      "caracteres_utf8": 2826,
       "entradas": "Subconjunto de JSON Schema (de ferramentas.json) e valor de entrada",
       "saidas": "Valor validado ou lançamento de ErroEntrada em português",
       "dependencias": [
         "./codigos.js"
       ],
-      "o_que_faz": "Valida recursivamente objetos (required, additionalProperties:false, properties), listas (minItems, maxItems, items), strings (enum, pattern, minLength, maxLength) e booleanos; tipos não tratados explicitamente (como integer de limite) retornam o valor sem checagem.",
+      "o_que_faz": "Valida recursivamente objetos (required, additionalProperties:false, properties), listas (minItems, maxItems, items), strings (enum, pattern, minLength, maxLength), booleanos e inteiros (Number.isInteger, minimum, maximum).",
       "por_que": "Comentário src/validacao.js:1 e commit e36ec9d: evita dependências externas no Worker validando apenas os recursos de schema previstos na implementação inicial.",
       "simbolos": [
         {
@@ -2097,6 +2090,12 @@
           "linha": 36,
           "simbolo": "if (esquema.type === 'boolean')",
           "referencia": "src/validacao.js:36"
+        },
+        {
+          "arquivo": "src/validacao.js",
+          "linha": 40,
+          "simbolo": "if (esquema.type === 'integer')",
+          "referencia": "src/validacao.js:40"
         }
       ]
     },
@@ -2142,11 +2141,11 @@
       "arquivo": "test/unidade.test.js",
       "categoria": "teste",
       "incluido_auditoria": true,
-      "linhas_lf": 505,
-      "bytes_lf": 27075,
-      "caracteres_utf8": 26979,
+      "linhas_lf": 649,
+      "bytes_lf": 33681,
+      "caracteres_utf8": 33559,
       "entradas": "Worker com clienteFalso e ambienteCache (mocks de Date.now, fetch e Cache em memória)",
-      "saidas": "21 testes determinísticos sem rede executados via npm test",
+      "saidas": "25 testes determinísticos sem rede executados via npm test",
       "dependencias": [
         "node:test",
         "node:assert/strict",
@@ -2154,7 +2153,7 @@
         "../src/comexstat.js",
         "../src/codigos.js"
       ],
-      "o_que_faz": "Cobre cache fresco de 6 h, compatibilidade com entradas antigas sem cabeçalho, renovação de cópia vencida, contingência em 503/erro de rede/timeout de 15 s, limite exato de 30 dias, tabela de municípios vencida, procedência em REST /atualizacao, tradução de códigos IBGE, negociação MCP, consultar_comercio, descoberta progressiva, consultar_municipios, validação de erros sem chamar fonte, HTTP/CORS, REST/OpenAPI com Cache-Control privado, virada de edição do MDIC, 503 após nova edição, preservação de consultado_em em cache/cópia e deduplicação/ordenação na chave de cache.",
+      "o_que_faz": "Cobre cache fresco de 6 h, compatibilidade com entradas antigas sem cabeçalho, renovação de cópia vencida, contingência em 503/erro de rede/timeout de 15 s, limite exato de 30 dias, tabela de municípios vencida, procedência em REST /atualizacao, tradução de códigos IBGE, negociação MCP, consultar_comercio, descoberta progressiva (incluindo ordenação sem fob e truncamento acima de 500 linhas sem perda silenciosa), consultar_municipios, validação de erros e inteiros (limite) sem chamar fonte, HTTP/CORS, REST/OpenAPI com Cache-Control privado e tratamento de SyntaxError 2xx como 502 JSON+CORS, virada de edição do MDIC, preservação de consultado_em e canonização de chave de cache.",
       "por_que": "Comentário test/unidade.test.js:1 e commits e36ec9d (7 testes iniciais), abde50c / PR #1 (+1 teste de descoberta progressiva), bf48eab / PR #4 (+9 testes de cache/cópia em queda), fb18efa / PR #5 / card #1130 (asserção Cache-Control private, no-cache) e bdbed9f / PR #6 / card #1971 (+4 testes de virada de edição, consultado_em real e canonização de chave).",
       "simbolos": [
         {
@@ -2988,168 +2987,21 @@
   "manifesto_cobertura": {
     "totais_versionados": {
       "arquivos": 18,
-      "linhas_lf": 2757,
-      "bytes_lf": 122822,
-      "caracteres_utf8": 122048
+      "linhas_lf": 2947,
+      "bytes_lf": 131696,
+      "caracteres_utf8": 130885
     },
     "incluidos_auditoria": {
-      "totais": {
-        "arquivos": 17,
-        "linhas_lf": 2555,
-        "bytes_lf": 111480,
-        "caracteres_utf8": 110706
-      },
-      "sem_testes": {
-        "arquivos": 15,
-        "linhas_lf": 1996,
-        "bytes_lf": 81385,
-        "caracteres_utf8": 80726
-      },
-      "somente_testes": {
-        "arquivos": 2,
-        "linhas_lf": 559,
-        "bytes_lf": 30095,
-        "caracteres_utf8": 29980
-      },
-      "arquivos": [
-        {
-          "arquivo": ".gitignore",
-          "categoria": "configuracao",
-          "linhas_lf": 2,
-          "bytes_lf": 25,
-          "caracteres_utf8": 25
-        },
-        {
-          "arquivo": "README.md",
-          "categoria": "documentacao",
-          "linhas_lf": 125,
-          "bytes_lf": 7348,
-          "caracteres_utf8": 7178
-        },
-        {
-          "arquivo": "ferramentas.json",
-          "categoria": "contrato",
-          "linhas_lf": 349,
-          "bytes_lf": 10378,
-          "caracteres_utf8": 10263
-        },
-        {
-          "arquivo": "openapi.json",
-          "categoria": "contrato",
-          "linhas_lf": 780,
-          "bytes_lf": 24760,
-          "caracteres_utf8": 24598
-        },
-        {
-          "arquivo": "package.json",
-          "categoria": "configuracao",
-          "linhas_lf": 14,
-          "bytes_lf": 488,
-          "caracteres_utf8": 486
-        },
-        {
-          "arquivo": "scripts/gerar-openapi.mjs",
-          "categoria": "script",
-          "linhas_lf": 74,
-          "bytes_lf": 7223,
-          "caracteres_utf8": 7179
-        },
-        {
-          "arquivo": "server.json",
-          "categoria": "contrato",
-          "linhas_lf": 17,
-          "bytes_lf": 578,
-          "caracteres_utf8": 570
-        },
-        {
-          "arquivo": "src/codigos.js",
-          "categoria": "codigo",
-          "linhas_lf": 59,
-          "bytes_lf": 2870,
-          "caracteres_utf8": 2840
-        },
-        {
-          "arquivo": "src/comexstat.js",
-          "categoria": "codigo",
-          "linhas_lf": 75,
-          "bytes_lf": 3371,
-          "caracteres_utf8": 3365
-        },
-        {
-          "arquivo": "src/ferramentas.js",
-          "categoria": "codigo",
-          "linhas_lf": 300,
-          "bytes_lf": 14193,
-          "caracteres_utf8": 14119
-        },
-        {
-          "arquivo": "src/index.js",
-          "categoria": "codigo",
-          "linhas_lf": 21,
-          "bytes_lf": 954,
-          "caracteres_utf8": 953
-        },
-        {
-          "arquivo": "src/mcp.js",
-          "categoria": "codigo",
-          "linhas_lf": 82,
-          "bytes_lf": 4229,
-          "caracteres_utf8": 4193
-        },
-        {
-          "arquivo": "src/rest.js",
-          "categoria": "codigo",
-          "linhas_lf": 43,
-          "bytes_lf": 2045,
-          "caracteres_utf8": 2043
-        },
-        {
-          "arquivo": "src/validacao.js",
-          "categoria": "codigo",
-          "linhas_lf": 41,
-          "bytes_lf": 2357,
-          "caracteres_utf8": 2350
-        },
-        {
-          "arquivo": "test/ao-vivo.test.js",
-          "categoria": "teste",
-          "linhas_lf": 54,
-          "bytes_lf": 3020,
-          "caracteres_utf8": 3001
-        },
-        {
-          "arquivo": "test/unidade.test.js",
-          "categoria": "teste",
-          "linhas_lf": 505,
-          "bytes_lf": 27075,
-          "caracteres_utf8": 26979
-        },
-        {
-          "arquivo": "wrangler.jsonc",
-          "categoria": "infraestrutura",
-          "linhas_lf": 14,
-          "bytes_lf": 566,
-          "caracteres_utf8": 564
-        }
-      ]
+      "arquivos": 17,
+      "linhas_lf": 2745,
+      "bytes_lf": 120354,
+      "caracteres_utf8": 119543
     },
     "excluidos_auditoria": {
-      "totais": {
-        "arquivos": 1,
-        "linhas_lf": 202,
-        "bytes_lf": 11342,
-        "caracteres_utf8": 11342
-      },
-      "arquivos": [
-        {
-          "arquivo": "LICENSE",
-          "categoria": "licenca",
-          "linhas_lf": 202,
-          "bytes_lf": 11342,
-          "caracteres_utf8": 11342,
-          "motivo": "Texto integral padrão da Apache License 2.0 (202 linhas), sem lógica executável nem configuração."
-        }
-      ]
+      "arquivos": 1,
+      "linhas_lf": 202,
+      "bytes_lf": 11342,
+      "caracteres_utf8": 11342
     },
     "artefatos_locais_fora_do_git": [
       {
@@ -3166,6 +3018,18 @@
       "Cloudflare Workers runtime (compatibility_date 2026-10-23) e Cache API (caches.default)",
       "wrangler@4.166.0 (executado via npx --yes no script deploy)",
       "Node.js ESM (node:test, node:assert/strict, node:fs)"
-    ]
+    ],
+    "incluidos_sem_testes": {
+      "arquivos": 15,
+      "linhas_lf": 2042,
+      "bytes_lf": 83653,
+      "caracteres_utf8": 82983
+    },
+    "incluidos_somente_testes": {
+      "arquivos": 2,
+      "linhas_lf": 703,
+      "bytes_lf": 36701,
+      "caracteres_utf8": 36560
+    }
   }
 }

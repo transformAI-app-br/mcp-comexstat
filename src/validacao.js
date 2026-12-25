@@ -37,5 +37,11 @@ export function validar(esquema, valor, caminho = 'entrada') {
     if (typeof valor !== 'boolean') throw new ErroEntrada(`"${caminho}" deve ser true ou false.`);
     return valor;
   }
+  if (esquema.type === 'integer') {
+    if (typeof valor !== 'number' || !Number.isInteger(valor)) throw new ErroEntrada(`"${caminho}" deve ser um número inteiro.`);
+    if (esquema.minimum !== undefined && valor < esquema.minimum) throw new ErroEntrada(`"${caminho}" deve ser no mínimo ${esquema.minimum}.`);
+    if (esquema.maximum !== undefined && valor > esquema.maximum) throw new ErroEntrada(`"${caminho}" deve ser no máximo ${esquema.maximum}.`);
+    return valor;
+  }
   return valor;
 }
