@@ -6,9 +6,14 @@
   "description": "MCP e API não oficiais do Comex Stat (MDIC), com procedência em cada resposta.",
   "license": "Apache-2.0",
   "scripts": {
+    "typecheck": "tsc --noEmit",
     "openapi": "node scripts/gerar-openapi.mjs",
     "test": "node --test test/unidade.test.js",
     "test:ao-vivo": "node --test test/ao-vivo.test.js",
     "deploy": "node scripts/gerar-openapi.mjs && npx --yes wrangler@4.166.0 deploy"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }
