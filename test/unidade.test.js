@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarApp } from '../src/index.js';
 import { criarCliente, ErroFonte } from '../src/comexstat.js';
-import { municipioComexParaIbge, municipioIbgeParaComex, ufParaComex } from '../src/codigos.js';
+import { ErroEntrada, municipioComexParaIbge, municipioIbgeParaComex, ufParaComex } from '../src/codigos.js';
+import { validar } from '../src/validacao.js';
 
 function clienteFalso() {
   const chamadas = [];
@@ -646,4 +647,43 @@ test('C-04: REST trata SyntaxError de resposta 2xx não-JSON do MDIC como 502 JS
   const corpo = await falha.json();
   assert.equal(typeof corpo.erro, 'string');
   assert.ok(corpo.erro.length > 0);
+});
+
+test('validação: number e integer validam faixas, finitude e bloqueiam chaves de protótipo', () => {
+  const esquemaNumero = { type: 'number', minimum: 1, maximum: 500 };
+  assert.equal(validar(esquemaNumero, 1, 'limite'), 1);
+  assert.equal(validar(esquemaNumero, 250.5, 'limite'), 250.5);
+  assert.equal(validar(esquemaNumero, 500, 'limite'), 500);
+  for (const invalido of [0.99, 500.01, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, '10', true, null]) {
+    assert.throws(() => validar(esquemaNumero, invalido, 'limite'), ErroEntrada);
+  }
+
+  const esquemaInteiro = { type: 'integer', minimum: 1, maximum: 500 };
+  assert.equal(validar(esquemaInteiro, 1, 'limite'), 1);
+  assert.equal(validar(esquemaInteiro, 500, 'limite'), 500);
+  for (const invalido of [Number.NaN, Number.POSITIVE_INFINITY, 0, 501, 2.5]) {
+    assert.throws(() => validar(esquemaInteiro, invalido, 'limite'), ErroEntrada);
+  }
+
+  const esquemaObj = { type: 'object', properties: { fluxo: { type: 'string' } }, additionalProperties: false };
+  assert.throws(() => validar(esquemaObj, { fluxo: 'exportacao', toString: 'x' }), /Campo desconhecido: "toString"/);
+  assert.throws(() => ufParaComex('toString'), /UF desconhecida/);
+});
+
+test('cliente Comex Stat: envia User-Agent 0.2.0 e ignora cache com data corrompida', async (t) => {
+  const headersRecebidos = [];
+  let falhar = false;
+  const fonte = t.mock.fn(async (_url, init) => {
+    headersRecebidos.push(init?.headers);
+    if (falhar) return new Response(null, { status: 503 });
+    return Response.json({ success: true, data: { ok: true } });
+  });
+  const { cliente, entradas } = ambienteCache(t, fonte);
+  assert.deepEqual(await cliente.obter(CAMINHO_COMERCIO), { success: true, data: { ok: true } });
+  assert.equal(headersRecebidos[0]['User-Agent'], 'transformai-mcp-comexstat/0.2.0 (+https://transformai.app.br/)');
+
+  const [chave] = entradas.keys();
+  entradas.set(chave, Response.json({ data: 'corrompida' }, { headers: { 'X-Comexstat-Armazenada-Em': 'data-invalida' } }));
+  falhar = true;
+  await assert.rejects(cliente.obter(CAMINHO_COMERCIO), ErroFonte);
 });

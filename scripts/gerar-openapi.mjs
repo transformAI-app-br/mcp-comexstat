@@ -2,12 +2,42 @@
 // Uso: npm run openapi
 import { readFileSync, writeFileSync } from 'node:fs';
 
+/** @typedef {import('../src/tipos.js').DefinicaoFerramenta} DefinicaoFerramenta */
+
+/** @type {DefinicaoFerramenta[]} */
 const ferramentas = JSON.parse(readFileSync(new URL('../ferramentas.json', import.meta.url), 'utf8'));
-const f = Object.fromEntries(ferramentas.map((t) => [t.name, t]));
+/** @type {Map<string, DefinicaoFerramenta>} */
+const mapa = new Map(ferramentas.map((t) => [t.name, t]));
+/**
+ * @param {string} nome
+ * @returns {DefinicaoFerramenta}
+ */
+const obterFerramenta = (nome) => {
+  const item = mapa.get(nome);
+  if (!item) throw new Error(`Ferramenta ausente em ferramentas.json: ${nome}`);
+  return item;
+};
+const f = {
+  atualizacao: obterFerramenta('atualizacao'),
+  buscar_produto: obterFerramenta('buscar_produto'),
+  buscar_pais: obterFerramenta('buscar_pais'),
+  consultar_comercio: obterFerramenta('consultar_comercio'),
+  consultar_municipios: obterFerramenta('consultar_municipios'),
+};
+/** @param {string} n */
 const ref = (n) => ({ $ref: `#/components/schemas/${n}` });
+/**
+ * @param {Record<string, unknown>} schema
+ * @param {string} descricao
+ */
 const ok = (schema, descricao) => ({ description: descricao, content: { 'application/json': { schema } } });
 const erros = { 400: { $ref: '#/components/responses/EntradaInvalida' }, 502: { $ref: '#/components/responses/FonteIndisponivel' } };
-const texto = (t) => ({ name: 'texto', in: 'query', required: true, schema: t.inputSchema.properties.texto, description: t.inputSchema.properties.texto.description });
+/** @param {DefinicaoFerramenta} t */
+const texto = (t) => {
+  const propTexto = t.inputSchema.properties?.texto;
+  if (!propTexto) throw new Error(`Propriedade "texto" ausente em ${t.name}`);
+  return { name: 'texto', in: 'query', required: true, schema: propTexto, description: propTexto.description };
+};
 
 const spec = {
   openapi: '3.1.0',
@@ -25,7 +55,7 @@ const spec = {
   tags: [{ name: 'Tabelas', description: 'Códigos de produtos, países e blocos.' }, { name: 'Consultas', description: 'Exportações e importações com procedência.' }],
   paths: {
     '/atualizacao': { get: { tags: ['Tabelas'], operationId: 'atualizacao', summary: f.atualizacao.title, description: f.atualizacao.description, responses: { 200: ok(ref('Atualizacao'), 'Datas de atualização'), 502: erros[502] } } },
-    '/produtos': { get: { tags: ['Tabelas'], operationId: 'buscarProduto', summary: f.buscar_produto.title, description: f.buscar_produto.description, parameters: [texto(f.buscar_produto), { name: 'detalhe', in: 'query', required: false, schema: f.buscar_produto.inputSchema.properties.detalhe }], responses: { 200: ok({ type: 'object' }, 'Produtos encontrados'), ...erros } } },
+    '/produtos': { get: { tags: ['Tabelas'], operationId: 'buscarProduto', summary: f.buscar_produto.title, description: f.buscar_produto.description, parameters: [texto(f.buscar_produto), { name: 'detalhe', in: 'query', required: false, schema: f.buscar_produto.inputSchema.properties?.detalhe }], responses: { 200: ok({ type: 'object' }, 'Produtos encontrados'), ...erros } } },
     '/paises': { get: { tags: ['Tabelas'], operationId: 'buscarPais', summary: f.buscar_pais.title, description: f.buscar_pais.description, parameters: [texto(f.buscar_pais)], responses: { 200: ok({ type: 'object' }, 'Países e blocos encontrados'), ...erros } } },
     '/comercio': { post: { tags: ['Consultas'], operationId: 'consultarComercio', summary: f.consultar_comercio.title, description: f.consultar_comercio.description,
       requestBody: { required: true, content: { 'application/json': { schema: f.consultar_comercio.inputSchema, examples: { cafe_mg: { summary: 'Café (SH4 0901) exportado por MG em 2025, por país', value: { fluxo: 'exportacao', de: '2025-01', ate: '2025-12', uf: ['MG'], sh4: ['0901'], detalhar_por: ['pais'] } } } } } },
