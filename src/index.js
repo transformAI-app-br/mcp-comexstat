@@ -5,11 +5,18 @@ import { criarCliente } from './comexstat.js';
 import { tratarMcp } from './mcp.js';
 import { tratarRest } from './rest.js';
 
+/** @typedef {import('./tipos.js').DependenciasApp} DependenciasApp */
+/** @typedef {import('./tipos.js').AppComexstat} AppComexstat */
+
+/**
+ * @param {DependenciasApp} [deps]
+ * @returns {AppComexstat}
+ */
 export function criarApp(deps = {}) {
   return {
     async fetch(req) {
       const url = new URL(req.url);
-      const cliente = deps.cliente ?? criarCliente({ cache: typeof caches !== 'undefined' ? caches.default : null });
+      const cliente = deps.cliente ?? criarCliente({ cache: typeof caches !== 'undefined' ? (caches.default ?? null) : null });
       const contexto = { cliente };
       if (url.pathname === '/mcp/comexstat' || url.pathname === '/mcp/comexstat/') return tratarMcp(req, contexto);
       if (url.pathname.startsWith('/api/v1/comexstat')) return tratarRest(req, contexto);

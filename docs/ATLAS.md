@@ -1,6 +1,6 @@
 # Atlas Técnico e Changelog · transformai-mcp-comexstat
 
-Base Git: `origin/main` (`73e7936c1f108fdfddeb64a1b5a18e34ab40b648`) · Versão: `0.2.0` · Card Kanban: #1727 · Esquema: `transformai.atlas.v1`
+Base Git: `origin/main` (`2b17938485cdabb8b03fb51e4183cbda83574ba8`) · Versão: `0.2.0` · Card Kanban: #2027 · Esquema: `transformai.atlas.v1`
 
 ## 1. Visão geral, arquitetura e invariantes
 
@@ -8,44 +8,46 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 
 ### Consumidores registrados
 
-- **Agente do Agro (`transformai-agente`, produto `cafe` / `ChatCafe` via `fila:FILA`)**: consome `https://transformai.app.br/mcp/comexstat` pela variável `MCP_COMEXSTAT_URL` configurada em `transformai-agente` (`wrangler.jsonc`, linha 11) e declarada na lista de fontes do produto `cafe` (`src/produtos/cafe/index.js`, linha 20; orientação de uso em `src/produtos/cafe/prompt.js`, linha 48).
-- **Landing (`transformai.app.br`, repositório `Landing-page-transformai`)**: consome `GET /api/v1/comexstat/openapi.json` na página pública de API (`/api/`, arquivo `api/index.html`) e publica a especificação `TAI-BP-002` em `/blueprints/comercio-exterior-comexstat` (`README.md:14` (`TAI-BP-002`), `src/ferramentas.js:11` (`const ESPECIFICACAO =`), `openapi.json:19` (`comercio-exterior-comexstat`)).
-- **Painel (`transformai-painel`)**: registra a aplicação `comexstat` (`Comércio Exterior`) no Changelog da plataforma (arquivo `src/changelog.js`, linha 14).
-- **Clientes MCP e HTTP externos (serviço público sem autenticação)**: anunciado no manifesto de registro oficial MCP como `br.app.transformai/comexstat` sob transporte `streamable-http` (`server.json:2` (`"name": "br.app.transformai/comexstat"`), `server.json:13` (`"streamable-http"`)), acessível por clientes MCP (como Claude e ChatGPT) e clientes REST (`README.md:3` (`Claude, ChatGPT`), `README.md:11` (`/mcp/comexstat`), `README.md:12` (`/api/v1/comexstat`)).
+- **Agente do Agro (transformai-agente, produto cafe / ChatCafe via fila:FILA)**: Consome https://transformai.app.br/mcp/comexstat via variável MCP_COMEXSTAT_URL configurada em transformai-agente (wrangler.jsonc, linha 11) e declarada na lista de fontes do produto cafe (src/produtos/cafe/index.js, linha 20; orientação de uso em src/produtos/cafe/prompt.js, linha 48).
+- **Landing (transformai.app.br, repositório Landing-page-transformai)**: Consome GET /api/v1/comexstat/openapi.json na página pública /api/ (arquivo api/index.html) e publica a especificação TAI-BP-002 em /blueprints/comercio-exterior-comexstat. (`README.md:14` (`TAI-BP-002`), `src/ferramentas.js:43` (`const ESPECIFICACAO =`), `openapi.json:19` (`comercio-exterior-comexstat`))
+- **Painel (transformai-painel)**: Registra a aplicação comexstat (Comércio Exterior) no Changelog da plataforma (arquivo src/changelog.js, linha 14).
+- **Clientes MCP e HTTP externos (serviço público sem autenticação)**: Anunciado no manifesto de registro oficial MCP como br.app.transformai/comexstat sob transporte streamable-http em https://transformai.app.br/mcp/comexstat, acessível por clientes MCP (como Claude e ChatGPT) e clientes REST. (`server.json:2` (`"name": "br.app.transformai/comexstat"`), `server.json:13` (`"streamable-http"`), `README.md:3` (`Claude, ChatGPT`), `README.md:11` (`/mcp/comexstat`), `README.md:12` (`/api/v1/comexstat`))
 
 ### Arquitetura
 
 - Entrada única em src/index.js roteia /mcp/comexstat para o servidor JSON-RPC 2.0 sem estado (src/mcp.js) e /api/v1/comexstat/* para a API REST (src/rest.js).
 - Ambos os protocolos chamam executar() em src/ferramentas.js, usando ferramentas.json como fonte única de definições e esquemas.
-- src/validacao.js valida os argumentos contra o JSON Schema antes de chamar a API oficial, convertendo erros de entrada em isError no MCP ou HTTP 400 na REST.
+- src/validacao.js valida os argumentos contra o JSON Schema (incluindo integer/number com faixas e proteção contra chaves herdadas de protótipo via Object.hasOwn) antes de chamar a API oficial, convertendo erros de entrada em isError no MCP ou HTTP 400 na REST.
 - src/codigos.js traduz siglas de UF e códigos IBGE de município de 7 dígitos para a numeração própria do Comex Stat e converte códigos de município de volta ao padrão IBGE.
-- src/comexstat.js encapsula o acesso HTTPS à API pública do MDIC com chave SHA-256 em caches.default, TTLs por tipo de consulta e retenção de cópia de contingência por 30 dias.
+- src/comexstat.js encapsula o acesso HTTPS à API pública do MDIC com chave SHA-256 prefixada em v2 em caches.default, TTLs por tipo de consulta, retenção de cópia de contingência por 30 dias e proteção contra cabeçalho de data ausente/corrompido.
 - scripts/gerar-openapi.mjs gera openapi.json (OpenAPI 3.1.0) a partir de ferramentas.json; o Worker importa openapi.json estaticamente em src/rest.js.
+- tsconfig.json e src/tipos.d.ts aplicam checagem estática TypeScript estrita (allowJs/checkJs/noEmit via npm run typecheck) sobre src/ e scripts/ sem alterar o runtime JS do Worker.
 
 ### Mecanismos principais
 
-- **Traduções IBGE <-> Comex Stat**: A API do Comex Stat usa numeração própria em 13 das 27 UFs (BA, DF, ES, GO, MT, MS, MG, PR, RJ, RS, SC, SP, SE) e troca o prefixo de 2 dígitos nos municípios de GO (52<->53), MS (50<->52), SP (35<->34) e DF (53<->54). 5.568 municípios da tabela do Comex Stat; 3 municípios novos do IBGE (Aroeiras do Itaim/PI, Figueirão/MS, Boa Esperança do Norte/MT) não constam na tabela oficial. (`src/codigos.js:5` (`export const UF = {`), `src/codigos.js:37` (`const PREFIXO_IBGE_PARA_COMEX =`), `src/codigos.js:40` (`export function ufParaComex(`), `src/codigos.js:46` (`export function municipioIbgeParaComex(`), `src/codigos.js:53` (`export function municipioComexParaIbge(`), `README.md:95` (`três municípios do IBGE`)).
-- **Descoberta progressiva**: Consultas comerciais retornam por padrão (detalhe="resumo") os totais integrais, as 10 maiores categorias ordenadas em US$ FOB (ou na primeira métrica presente quando fob não é pedido) ou por args.limite, com série cronológica interna e o restante consolidado em "outros". Com detalhe="completo", retorna todas as categorias até o teto de 500 linhas e inclui como_refazer e especificacao na procedência; se houver truncamento acima de 500 linhas, as linhas cortadas também são contabilizadas em "outros" com aviso explícito, preservando linhas + outros === totais. Em buscar_produto, limita NCM e SH6 a 10 itens no resumo e 30 no completo. (`src/ferramentas.js:12` (`const MAX_LINHAS = 500`), `src/ferramentas.js:14` (`const LIMITE_RESUMO = 10`), `src/ferramentas.js:74` (`function resumir(`), `src/ferramentas.js:153` (`function procedencia(`), `src/ferramentas.js:186` (`async buscar_produto(`)).
-- **Cache e cópia de contingência de 30 dias**: Respostas da API do MDIC são gravadas em caches.default sob chave SHA-256 de "<METODO> <URL> <JSON(corpo)>" com max-age de 30 dias (2.592.000 s) e cabeçalho X-Comexstat-Armazenada-Em (ISO UTC). Enquanto a idade for menor que o TTL de frescor (6 h consultas, 1 h datas de atualização, 24 h tabela de municípios, 7 dias demais tabelas), devolve do cache sem rede. Após o TTL, consulta o MDIC com timeout de 15 s quando existe cópia válida; em erro de rede, HTTP não-2xx ou timeout (exceto SyntaxError com resposta HTTP 2xx), devolve a cópia de até 30 dias e registra aviso em procedencia.observacoes. Entradas gravadas antes do PR #4, sem X-Comexstat-Armazenada-Em, são servidas enquanto permanecerem no cache do Cloudflare. (`src/comexstat.js:4` (`const RETENCAO =`), `src/comexstat.js:5` (`const TEMPO_LIMITE =`), `src/comexstat.js:6` (`const CABECALHO_DATA =`), `src/comexstat.js:19` (`export function criarCliente(`), `src/ferramentas.js:318` (`aoUsarCopia:`)).
-- **Contrato de procedência**: consultar_comercio e consultar_municipios sempre devolvem procedencia com fonte, consulta ({ endpoint, corpo } exatos enviados ao MDIC), dados_atualizados_em, ultimo_mes_disponivel, consultado_em (UTC), observacoes e traducoes (omitido no resumo se vazio; sempre presente no completo junto com como_refazer e especificacao). Qualquer ferramenta que usar cópia vencida recebe aviso detalhado (caminho e data UTC da cópia) em procedencia.observacoes. (`src/ferramentas.js:153` (`function procedencia(`), `src/ferramentas.js:325` (`resultado.procedencia ??= {}`), `openapi.json:711` (`"Procedencia"`)).
+- **Traduções IBGE <-> Comex Stat**: A API do Comex Stat usa numeração própria em 13 das 27 UFs (BA, DF, ES, GO, MT, MS, MG, PR, RJ, RS, SC, SP, SE) e troca o prefixo de 2 dígitos nos municípios de GO (52<->53), MS (50<->52), SP (35<->34) e DF (53<->54). 5.568 municípios da tabela do Comex Stat; 3 municípios novos do IBGE (Aroeiras do Itaim/PI, Figueirão/MS, Boa Esperança do Norte/MT) não constam na tabela oficial. (`src/codigos.js:9` (`export const UF = {`), `src/codigos.js:42` (`const PREFIXO_IBGE_PARA_COMEX =`), `src/codigos.js:50` (`export function obterUf(`), `src/codigos.js:60` (`export function ufParaComex(`), `src/codigos.js:68` (`export function municipioIbgeParaComex(`), `src/codigos.js:79` (`export function municipioComexParaIbge(`), `README.md:95` (`três municípios do IBGE`)).
+- **Descoberta progressiva**: Consultas comerciais retornam por padrão (detalhe="resumo") os totais integrais, as 10 maiores categorias ordenadas em US$ FOB (ou na primeira métrica presente quando fob não é pedido) ou por args.limite, com série cronológica interna e o restante consolidado em "outros". Com detalhe="completo", retorna todas as categorias até o teto de 500 linhas e inclui como_refazer e especificacao na procedência; se houver truncamento acima de 500 linhas, as linhas cortadas também são contabilizadas em "outros" com aviso explícito, preservando linhas + outros === totais. Em buscar_produto, limita NCM e SH6 a 10 itens no resumo e 30 no completo. (`src/ferramentas.js:44` (`const MAX_LINHAS = 500`), `src/ferramentas.js:46` (`const LIMITE_RESUMO = 10`), `src/ferramentas.js:167` (`function resumir(`), `src/ferramentas.js:299` (`function procedencia(`), `src/ferramentas.js:343` (`async buscar_produto(`)).
+- **Cache e cópia de contingência de 30 dias**: Respostas da API do MDIC são gravadas em caches.default sob chave SHA-256 prefixada em v2 (com suporte a chaveCache canônica amarrada à edição do MDIC) com max-age de 30 dias (2.592.000 s) e cabeçalho X-Comexstat-Armazenada-Em (ISO UTC). Enquanto a idade for menor que o TTL de frescor (6 h consultas, 1 h datas de atualização, 24 h tabela de municípios, 7 dias demais tabelas), devolve do cache sem rede. Após o TTL, consulta o MDIC com timeout de 15 s quando existe cópia válida; em erro de rede, HTTP não-2xx ou timeout (exceto SyntaxError com resposta HTTP 2xx), devolve a cópia de até 30 dias e registra aviso em procedencia.observacoes. Datas ausentes ou corrompidas no cabeçalho são protegidas (Date.parse inválido resulta em idade Infinity e força reconsulta na fonte). Entradas gravadas antes do PR #4, sem X-Comexstat-Armazenada-Em (armazenadaEm === null), são servidas enquanto permanecerem no cache do Cloudflare; entradas com cabeçalho de data inválido são ignoradas como vencidas. (`src/comexstat.js:4` (`const RETENCAO =`), `src/comexstat.js:5` (`const TEMPO_LIMITE =`), `src/comexstat.js:6` (`const CABECALHO_DATA =`), `src/comexstat.js:7` (`const VERSAO_CACHE = 'v2'`), `src/comexstat.js:40` (`export function criarCliente(`), `src/ferramentas.js:516` (`aoUsarCopia:`)).
+- **Contrato de procedência**: consultar_comercio e consultar_municipios sempre devolvem procedencia com fonte, consulta ({ endpoint, corpo } exatos enviados ao MDIC), dados_atualizados_em, ultimo_mes_disponivel, consultado_em (UTC), observacoes e traducoes (omitido no resumo se vazio; sempre presente no completo junto com como_refazer e especificacao). Qualquer ferramenta que usar cópia vencida recebe aviso detalhado (caminho e data UTC da cópia) em procedencia.observacoes. (`src/ferramentas.js:299` (`function procedencia(`), `src/ferramentas.js:525` (`resultado.procedencia ??= {}`), `openapi.json:711` (`"Procedencia"`)).
 
 ### Invariantes do Worker
 
 | ID | Invariante | Origem |
 | --- | --- | --- |
-| INV-01 | Todas as 5 ferramentas são somente leitura e rejeitam propriedades fora do schema (additionalProperties: false). | `src/validacao.js:11` (`esquema.additionalProperties === false`) |
-| INV-02 | Worker sem estado de sessão, sem banco de dados e sem segredos: toda requisição MCP POST é autossuficiente e GET não-HTML retorna HTTP 405. | `src/mcp.js:57` (`Este servidor MCP não abre stream; use POST.`) |
-| INV-03 | Códigos UF e município IBGE são sempre traduzidos antes do envio ao MDIC; códigos de município retornados são convertidos de volta para IBGE e traduções efetivas vão para procedencia.traducoes. | `src/ferramentas.js:167` (`function filtrosUf(`) |
-| INV-04 | Métricas frete, seguro e cif são recusadas antes de chamar o MDIC quando fluxo difere de importacao; intervalo com de > ate também é recusado localmente. | `src/ferramentas.js:20` (`const SO_IMPORTACAO =`) |
-| INV-05 | Os totais numéricos (totais) sempre somam o conjunto inteiro retornado pela fonte, independentemente de detalhe ser resumo ou completo. | `src/ferramentas.js:97` (`totais: somar(linhas)`) |
-| INV-06 | A consulta exata feita ao MDIC (consulta.endpoint e consulta.corpo) acompanha todas as respostas comerciais nos modos resumo e completo. | `src/ferramentas.js:156` (`consulta: { endpoint:`) |
-| INV-07 | Cópia de contingência só é entregue se tiver no máximo 30 dias (RETENCAO) e nunca mascara JSON corrompido em resposta HTTP 2xx (SyntaxError propaga erro). | `src/comexstat.js:50` (`if (resposta?.ok && erro instanceof SyntaxError) throw erro;`) |
-| INV-08 | GET /api/v1/comexstat/openapi.json responde sempre com Cache-Control: private, no-cache (card #1130). | `src/rest.js:23` (`'Cache-Control': 'private, no-cache'`) |
-| INV-09 | A lista de municípios (/tables/cities) não fica em variável global de módulo: passa pelo cliente com cache de 24 h para refletir cópia vencida em cada consulta. | `src/ferramentas.js:175` (`async function cidadesPorNome(`) |
+| INV-01 | Todas as 5 ferramentas são somente leitura, rejeitam propriedades fora do schema (additionalProperties: false com Object.hasOwn contra chaves de protótipo) e validam inteiros/números quanto a finitude e faixas minimum/maximum. | `src/validacao.js:21` (`esquema.additionalProperties === false`) |
+| INV-02 | Worker sem estado de sessão, sem banco de dados e sem segredos: toda requisição MCP POST é autossuficiente e GET não-HTML retorna HTTP 405. | `src/mcp.js:99` (`Este servidor MCP não abre stream; use POST.`) |
+| INV-03 | Códigos UF e município IBGE são sempre traduzidos antes do envio ao MDIC; códigos de município retornados são convertidos de volta para IBGE e traduções efetivas vão para procedencia.traducoes. | `src/ferramentas.js:319` (`function filtrosUf(`) |
+| INV-04 | Métricas frete, seguro e cif são recusadas antes de chamar o MDIC quando fluxo difere de importacao; intervalo com de > ate também é recusado localmente. | `src/ferramentas.js:79` (`const SO_IMPORTACAO =`) |
+| INV-05 | Os totais numéricos (totais) sempre somam o conjunto inteiro retornado pela fonte, independentemente de detalhe ser resumo ou completo. | `src/ferramentas.js:197` (`totais: somar(linhas)`) |
+| INV-06 | A consulta exata feita ao MDIC (consulta.endpoint e consulta.corpo) acompanha todas as respostas comerciais nos modos resumo e completo. | `src/ferramentas.js:303` (`consulta: { endpoint:`) |
+| INV-07 | Cópia de contingência só é entregue se tiver data válida e no máximo 30 dias (RETENCAO) e nunca mascara JSON corrompido em resposta HTTP 2xx (SyntaxError propaga erro). | `src/comexstat.js:79` (`if (resposta?.ok && erro instanceof SyntaxError) throw erro;`) |
+| INV-08 | GET /api/v1/comexstat/openapi.json responde sempre com Cache-Control: private, no-cache (card #1130). | `src/rest.js:40` (`'Cache-Control': 'private, no-cache'`) |
+| INV-09 | A lista de municípios (/tables/cities) não fica em variável global de módulo: passa pelo cliente com cache de 24 h para refletir cópia vencida em cada consulta. | `src/ferramentas.js:331` (`async function cidadesPorNome(`) |
+| INV-10 | Base JS em src/ e scripts/ passa sob TypeScript estrito (strict, noImplicitAny, strictNullChecks, noUncheckedIndexedAccess, allowJs, checkJs, noEmit) via npm run typecheck sem alterar o runtime ESM do Worker. | `tsconfig.json:11` (`"strict": true`) |
 
 ### Observações factuais em HEAD
 
-- Versão de contrato está em 0.2.0 (package.json, server.json, openapi.json, src/mcp.js), mas src/comexstat.js envia User-Agent 0.1 e README.md ainda exibe "versão 0.1.0". (`src/comexstat.js:3` · `transformai-mcp-comexstat/0.1`).
+- Versão de contrato e User-Agent estão alinhados em 0.2.0 (package.json, server.json, openapi.json, src/mcp.js e src/comexstat.js), mas README.md ainda exibe "versão 0.1.0". (`README.md:15` · `versão 0.1.0`).
 
 ## 2. Mapa técnico de rotas, ferramentas, contratos, bindings e chamadas externas
 
@@ -53,35 +55,36 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 
 | Ponto de entrada | Origem | Execução |
 | --- | --- | --- |
-| Cloudflare Worker (fetch default) | `src/index.js:21` (`export default criarApp();`) | `wrangler.jsonc main: src/index.js` |
-| Fábrica testável criarApp(deps) | `src/index.js:8` (`export function criarApp(`) | `Importada em test/unidade.test.js e test/ao-vivo.test.js` |
-| Gerador de especificação OpenAPI 3.1 | `scripts/gerar-openapi.mjs:12` (`const spec = {`) | `npm run openapi` |
-| Suíte unitária sem rede | `package.json:10` (`"test"`) | `npm test` |
-| Suíte ao vivo contra o MDIC | `package.json:11` (`"test:ao-vivo"`) | `npm run test:ao-vivo` |
+| Cloudflare Worker (fetch default) | `src/index.js:28` (`export default criarApp();`) | `wrangler.jsonc main: src/index.js` |
+| Fábrica testável criarApp(deps) | `src/index.js:15` (`export function criarApp(`) | `Importada em test/unidade.test.js e test/ao-vivo.test.js` |
+| Verificação estática TypeScript (tsc --noEmit) | `package.json:9` (`"typecheck"`) | `npm run typecheck` |
+| Gerador de especificação OpenAPI 3.1 | `scripts/gerar-openapi.mjs:42` (`const spec = {`) | `npm run openapi` |
+| Suíte unitária sem rede | `package.json:11` (`"test"`) | `npm test` |
+| Suíte ao vivo contra o MDIC | `package.json:12` (`"test:ao-vivo"`) | `npm run test:ao-vivo` |
 
 ### Rotas HTTP e MCP
 
 | Rota | Protocolo | Origem | Contrato |
 | --- | --- | --- | --- |
-| `OPTIONS /mcp/comexstat (e /mcp/comexstat/)` | MCP / CORS | `src/mcp.js:53` (`if (req.method === 'OPTIONS')`) | Retorna HTTP 204 com cabeçalhos CORS (Allow-Origin *, métodos GET/POST/OPTIONS e cabeçalhos MCP). |
-| `GET /mcp/comexstat (e /mcp/comexstat/)` | MCP Streamable HTTP | `src/mcp.js:54` (`if (req.method === 'GET')`) | Com Accept contendo text/html, retorna HTTP 302 para https://github.com/transformAI-app-br/mcp-comexstat; caso contrário, retorna HTTP 405 (Allow: POST, OPTIONS) porque não abre stream SSE. |
-| `POST /mcp/comexstat (e /mcp/comexstat/)` | MCP Streamable HTTP (JSON-RPC 2.0) | `src/mcp.js:52` (`export async function tratarMcp(`) | Aceita objeto JSON-RPC 2.0 único (rejeita arrays com -32600 e JSON inválido com -32700). Métodos: initialize (versões 2025-11-25, 2025-06-18, 2025-03-26), ping, tools/list e tools/call (retorna content + structuredContent ou isError). Notificações (sem id) e respostas do cliente retornam 202; método desconhecido retorna -32601; erro não tratado retorna -32603. |
-| `OPTIONS /api/v1/comexstat/*` | REST / CORS | `src/rest.js:20` (`if (req.method === 'OPTIONS')`) | Retorna HTTP 204 com os mesmos cabeçalhos CORS de src/mcp.js. |
-| `GET /api/v1/comexstat (e /api/v1/comexstat/)` | REST | `src/rest.js:24` (`if (req.method === 'GET' && sub === '/')`) | Retorna HTTP 302 para https://transformai.app.br/api/#comexstat. |
-| `GET /api/v1/comexstat/openapi.json` | REST / OpenAPI 3.1 | `src/rest.js:23` (`if (req.method === 'GET' && sub === '/openapi.json')`) | Retorna HTTP 200 com openapi.json e Cache-Control: private, no-cache. |
-| `GET /api/v1/comexstat/atualizacao` | REST | `src/rest.js:8` (`'GET /atualizacao'`) | Executa a ferramenta atualizacao; retorna 200 com datas gerais/municipais ou 502 em erro da fonte. |
-| `GET /api/v1/comexstat/produtos?texto=&detalhe=` | REST | `src/rest.js:9` (`'GET /produtos'`) | Executa buscar_produto usando query params texto e detalhe (opcional); retorna 200, 400 (entrada inválida) ou 502 (erro da fonte). |
-| `GET /api/v1/comexstat/paises?texto=` | REST | `src/rest.js:10` (`'GET /paises'`) | Executa buscar_pais usando query param texto; retorna 200, 400 ou 502. |
-| `POST /api/v1/comexstat/comercio` | REST | `src/rest.js:11` (`'POST /comercio'`) | Executa consultar_comercio com corpo JSON; retorna 200, 400 (JSON ou parâmetro inválido) ou 502 (erro da fonte). |
-| `POST /api/v1/comexstat/municipios` | REST | `src/rest.js:12` (`'POST /municipios'`) | Executa consultar_municipios com corpo JSON; retorna 200, 400 ou 502. |
-| `Demais caminhos no Worker ou subrotas desconhecidas sob /api/v1/comexstat` | HTTP | `src/index.js:16` (`return new Response('Não encontrado', { status: 404 });`) | Caminhos fora de /mcp/comexstat e /api/v1/comexstat recebem texto 404; rotas inexistentes sob /api/v1/comexstat recebem JSON { erro } com HTTP 404. |
+| `OPTIONS /mcp/comexstat (e /mcp/comexstat/)` | MCP / CORS | `src/mcp.js:95` (`if (req.method === 'OPTIONS')`) | Retorna HTTP 204 com cabeçalhos CORS (Allow-Origin *, métodos GET/POST/OPTIONS e cabeçalhos MCP). |
+| `GET /mcp/comexstat (e /mcp/comexstat/)` | MCP Streamable HTTP | `src/mcp.js:96` (`if (req.method === 'GET')`) | Com Accept contendo text/html, retorna HTTP 302 para https://github.com/transformAI-app-br/mcp-comexstat; caso contrário, retorna HTTP 405 (Allow: POST, OPTIONS) porque não abre stream SSE. |
+| `POST /mcp/comexstat (e /mcp/comexstat/)` | MCP Streamable HTTP (JSON-RPC 2.0) | `src/mcp.js:94` (`export async function tratarMcp(`) | Aceita objeto JSON-RPC 2.0 único (rejeita arrays com -32600 e JSON inválido com -32700). Métodos: initialize (versões 2025-11-25, 2025-06-18, 2025-03-26), ping, tools/list e tools/call (retorna content + structuredContent ou isError). Notificações (sem id) e respostas do cliente retornam 202; método desconhecido retorna -32601; erro não tratado retorna -32603. |
+| `OPTIONS /api/v1/comexstat/*` | REST / CORS | `src/rest.js:37` (`if (req.method === 'OPTIONS')`) | Retorna HTTP 204 com os mesmos cabeçalhos CORS de src/mcp.js. |
+| `GET /api/v1/comexstat (e /api/v1/comexstat/)` | REST | `src/rest.js:41` (`if (req.method === 'GET' && sub === '/')`) | Retorna HTTP 302 para https://transformai.app.br/api/#comexstat. |
+| `GET /api/v1/comexstat/openapi.json` | REST / OpenAPI 3.1 | `src/rest.js:40` (`if (req.method === 'GET' && sub === '/openapi.json')`) | Retorna HTTP 200 com openapi.json e Cache-Control: private, no-cache. |
+| `GET /api/v1/comexstat/atualizacao` | REST | `src/rest.js:14` (`'GET /atualizacao'`) | Executa a ferramenta atualizacao; retorna 200 com datas gerais/municipais ou 502 em erro da fonte. |
+| `GET /api/v1/comexstat/produtos?texto=&detalhe=` | REST | `src/rest.js:15` (`'GET /produtos'`) | Executa buscar_produto usando query params texto e detalhe (opcional); retorna 200, 400 (entrada inválida) ou 502 (erro da fonte). |
+| `GET /api/v1/comexstat/paises?texto=` | REST | `src/rest.js:16` (`'GET /paises'`) | Executa buscar_pais usando query param texto; retorna 200, 400 ou 502. |
+| `POST /api/v1/comexstat/comercio` | REST | `src/rest.js:17` (`'POST /comercio'`) | Executa consultar_comercio com corpo JSON; retorna 200, 400 (JSON ou parâmetro inválido) ou 502 (erro da fonte). |
+| `POST /api/v1/comexstat/municipios` | REST | `src/rest.js:18` (`'POST /municipios'`) | Executa consultar_municipios com corpo JSON; retorna 200, 400 ou 502. |
+| `Demais caminhos no Worker ou subrotas desconhecidas sob /api/v1/comexstat` | HTTP | `src/index.js:23` (`return new Response('Não encontrado', { status: 404 });`) | Caminhos fora de /mcp/comexstat e /api/v1/comexstat recebem texto 404; rotas inexistentes sob /api/v1/comexstat recebem JSON { erro } com HTTP 404. |
 
 ### Inventário das 5 ferramentas
 
 #### `atualizacao` (GET `/api/v1/comexstat/atualizacao`)
 
 - **Título**: Última atualização
-- **Origem**: contrato `ferramentas.json:3` (`"name": "atualizacao"`) · executor `src/ferramentas.js:181` (`async atualizacao(`) · REST `src/rest.js:8` (`'GET /atualizacao'`)
+- **Origem**: contrato `ferramentas.json:3` (`"name": "atualizacao"`) · executor `src/ferramentas.js:338` (`async atualizacao(`) · REST `src/rest.js:14` (`'GET /atualizacao'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
 - **Chamadas MDIC**: GET /general/dates/updated?language=pt (TTL 1 h); GET /cities/dates/updated?language=pt (TTL 1 h)
 - **Parâmetros**: nenhum.
@@ -89,7 +92,7 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 #### `buscar_produto` (GET `/api/v1/comexstat/produtos`)
 
 - **Título**: Buscar produto (NCM e SH)
-- **Origem**: contrato `ferramentas.json:17` (`"name": "buscar_produto"`) · executor `src/ferramentas.js:186` (`async buscar_produto(`) · REST `src/rest.js:9` (`'GET /produtos'`)
+- **Origem**: contrato `ferramentas.json:17` (`"name": "buscar_produto"`) · executor `src/ferramentas.js:343` (`async buscar_produto(`) · REST `src/rest.js:15` (`'GET /produtos'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
 - **Chamadas MDIC**: GET /tables/ncm?language=pt&search=<texto>&page=1&perPage=30 (TTL 7 d); GET /tables/hs?language=pt&search=<texto>&page=1&perPage=30 (TTL 7 d)
 - **Parâmetros**:
@@ -99,7 +102,7 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 #### `buscar_pais` (GET `/api/v1/comexstat/paises`)
 
 - **Título**: Buscar país ou bloco econômico
-- **Origem**: contrato `ferramentas.json:49` (`"name": "buscar_pais"`) · executor `src/ferramentas.js:211` (`async buscar_pais(`) · REST `src/rest.js:10` (`'GET /paises'`)
+- **Origem**: contrato `ferramentas.json:49` (`"name": "buscar_pais"`) · executor `src/ferramentas.js:372` (`async buscar_pais(`) · REST `src/rest.js:16` (`'GET /paises'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
 - **Chamadas MDIC**: GET /tables/countries?language=pt&search=<texto> (TTL 7 d); GET /tables/economic-blocks?language=pt (TTL 7 d)
 - **Parâmetros**:
@@ -108,7 +111,7 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 #### `consultar_comercio` (POST `/api/v1/comexstat/comercio`)
 
 - **Título**: Consultar exportações ou importações
-- **Origem**: contrato `ferramentas.json:73` (`"name": "consultar_comercio"`) · executor `src/ferramentas.js:225` (`async consultar_comercio(`) · REST `src/rest.js:11` (`'POST /comercio'`)
+- **Origem**: contrato `ferramentas.json:73` (`"name": "consultar_comercio"`) · executor `src/ferramentas.js:389` (`async consultar_comercio(`) · REST `src/rest.js:17` (`'POST /comercio'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
 - **Chamadas MDIC**: POST /general?language=pt (TTL 6 h); GET /general/dates/updated?language=pt (TTL 1 h)
 - **Parâmetros**:
@@ -132,7 +135,7 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 #### `consultar_municipios` (POST `/api/v1/comexstat/municipios`)
 
 - **Título**: Consultar por município
-- **Origem**: contrato `ferramentas.json:232` (`"name": "consultar_municipios"`) · executor `src/ferramentas.js:260` (`async consultar_municipios(`) · REST `src/rest.js:12` (`'POST /municipios'`)
+- **Origem**: contrato `ferramentas.json:232` (`"name": "consultar_municipios"`) · executor `src/ferramentas.js:435` (`async consultar_municipios(`) · REST `src/rest.js:18` (`'POST /municipios'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
 - **Chamadas MDIC**: POST /cities?language=pt (TTL 6 h); GET /cities/dates/updated?language=pt (TTL 1 h); GET /tables/cities?language=pt&page=1&perPage=10000 (TTL 24 h, somente se detalhar_por inclui municipio)
 - **Parâmetros**:
@@ -152,7 +155,7 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 
 ### Contratos estáticos
 
-- **`ferramentas.json`**: 5 ferramentas; importado em `src/ferramentas.js:2` (`import definicoes from '../ferramentas.json'`) e lido por `scripts/gerar-openapi.mjs`.
+- **`ferramentas.json`**: 5 ferramentas; importado em `src/ferramentas.js:2` (`import definicoesJson from '../ferramentas.json'`) e lido por `scripts/gerar-openapi.mjs`.
 - **`openapi.json`**: OpenAPI `3.1.0` (versão `0.2.0`), servidor `https://transformai.app.br/api/v1/comexstat`, 6 caminhos (/atualizacao, /produtos, /paises, /comercio, /municipios, /openapi.json) e 4 schemas (Erro, Atualizacao, Resultado, Procedencia); importado em `src/rest.js:2` (`import openapi from '../openapi.json'`).
 - **`server.json`**: registro MCP `br.app.transformai/comexstat` (versão `0.2.0`, transporte `streamable-http`, URL `https://transformai.app.br/mcp/comexstat`) em `server.json:2` (`"name": "br.app.transformai/comexstat"`).
 
@@ -162,8 +165,8 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 
 | Recurso / Rota | Tipo | Origem | Uso |
 | --- | --- | --- | --- |
-| `caches.default` | Cloudflare Workers Cache API | `src/index.js:12` (`caches.default`) | Armazena respostas JSON da API do MDIC por até 30 dias sob https://cache.transformai.app.br/comexstat/<sha256>. |
-| `crypto.subtle (SHA-256)` | Web Crypto API | `src/comexstat.js:12` (`crypto.subtle.digest`) | Gera hash hexadecimal da chave de cache combinando método, URL e corpo JSON. |
+| `caches.default` | Cloudflare Workers Cache API | `src/index.js:19` (`caches.default`) | Armazena respostas JSON da API do MDIC por até 30 dias sob https://cache.transformai.app.br/comexstat/v2/<sha256>. |
+| `crypto.subtle (SHA-256)` | Web Crypto API | `src/comexstat.js:20` (`crypto.subtle.digest`) | Gera hash hexadecimal da chave de cache combinando método, URL e chave canônica (ou corpo JSON). |
 | `observability.enabled` | Configuração Wrangler | `wrangler.jsonc:13` (`"observability"`) | Habilita telemetria nativa do Worker no Cloudflare. |
 | `transformai.app.br/mcp/comexstat*` | Rota Cloudflare (zona `transformai.app.br`) | `wrangler.jsonc:10` (`transformai.app.br/mcp/comexstat*`) | Roteamento público do Worker. |
 | `transformai.app.br/api/v1/comexstat*` | Rota Cloudflare (zona `transformai.app.br`) | `wrangler.jsonc:11` (`transformai.app.br/api/v1/comexstat*`) | Roteamento público do Worker. |
@@ -172,27 +175,28 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 
 | Método | Destino | TTL | Cópia | Origem | Finalidade |
 | --- | --- | ---: | ---: | --- | --- |
-| GET | `https://api-comexstat.mdic.gov.br/general/dates/updated?language=pt` | 1 h | 30 d | `src/ferramentas.js:147` (`async function atualizacaoDe(`) | Obtém data da última atualização e último mês fechado dos dados gerais (usado em atualizacao e consultar_comercio). |
-| GET | `https://api-comexstat.mdic.gov.br/cities/dates/updated?language=pt` | 1 h | 30 d | `src/ferramentas.js:182` (`atualizacaoDe(cliente, 'cities')`) | Obtém data da última atualização e último mês fechado dos dados por município (usado em atualizacao e consultar_municipios). |
-| GET | `https://api-comexstat.mdic.gov.br/tables/ncm?language=pt&search=<q>&page=1&perPage=30` | 7 d | 30 d | `src/ferramentas.js:191` (`/tables/ncm?language=pt&search=`) | Pesquisa códigos NCM de 8 dígitos por descrição em buscar_produto. |
-| GET | `https://api-comexstat.mdic.gov.br/tables/hs?language=pt&search=<q>&page=1&perPage=30` | 7 d | 30 d | `src/ferramentas.js:192` (`/tables/hs?language=pt&search=`) | Pesquisa códigos SH6 (e deriva mapas SH4 e SH2) por descrição em buscar_produto. |
-| GET | `https://api-comexstat.mdic.gov.br/tables/countries?language=pt&search=<q>` | 7 d | 30 d | `src/ferramentas.js:213` (`/tables/countries?language=pt&search=`) | Pesquisa códigos de países pelo nome em buscar_pais. |
-| GET | `https://api-comexstat.mdic.gov.br/tables/economic-blocks?language=pt` | 7 d | 30 d | `src/ferramentas.js:214` (`/tables/economic-blocks?language=pt`) | Obtém tabela completa de blocos econômicos e filtra localmente sem acentos em buscar_pais. |
-| GET | `https://api-comexstat.mdic.gov.br/tables/cities?language=pt&page=1&perPage=10000` | 24 h | 30 d | `src/ferramentas.js:176` (`/tables/cities?language=pt&page=1&perPage=10000`) | Mapeia texto "Município - UF" para código IBGE de 7 dígitos quando consultar_municipios detalha por municipio. |
-| POST | `https://api-comexstat.mdic.gov.br/general?language=pt` | 6 h | 30 d | `src/ferramentas.js:247` (`const caminho = '/general?language=pt';`) | Consulta dados gerais de exportação ou importação desde 1997 em consultar_comercio. |
-| POST | `https://api-comexstat.mdic.gov.br/cities?language=pt` | 6 h | 30 d | `src/ferramentas.js:285` (`const caminho = '/cities?language=pt';`) | Consulta dados municipais de exportação ou importação desde 1997 em consultar_municipios. |
+| GET | `https://api-comexstat.mdic.gov.br/general/dates/updated?language=pt` | 1 h | 30 d | `src/ferramentas.js:281` (`async function atualizacaoDe(`) | Obtém data da última atualização e último mês fechado dos dados gerais (usado em atualizacao e consultar_comercio). |
+| GET | `https://api-comexstat.mdic.gov.br/cities/dates/updated?language=pt` | 1 h | 30 d | `src/ferramentas.js:339` (`atualizacaoDe(cliente, 'cities')`) | Obtém data da última atualização e último mês fechado dos dados por município (usado em atualizacao e consultar_municipios). |
+| GET | `https://api-comexstat.mdic.gov.br/tables/ncm?language=pt&search=<q>&page=1&perPage=30` | 7 d | 30 d | `src/ferramentas.js:350` (`/tables/ncm?language=pt&search=`) | Pesquisa códigos NCM de 8 dígitos por descrição em buscar_produto. |
+| GET | `https://api-comexstat.mdic.gov.br/tables/hs?language=pt&search=<q>&page=1&perPage=30` | 7 d | 30 d | `src/ferramentas.js:351` (`/tables/hs?language=pt&search=`) | Pesquisa códigos SH6 (e deriva mapas SH4 e SH2) por descrição em buscar_produto. |
+| GET | `https://api-comexstat.mdic.gov.br/tables/countries?language=pt&search=<q>` | 7 d | 30 d | `src/ferramentas.js:376` (`/tables/countries?language=pt&search=`) | Pesquisa códigos de países pelo nome em buscar_pais. |
+| GET | `https://api-comexstat.mdic.gov.br/tables/economic-blocks?language=pt` | 7 d | 30 d | `src/ferramentas.js:377` (`/tables/economic-blocks?language=pt`) | Obtém tabela completa de blocos econômicos e filtra localmente sem acentos em buscar_pais. |
+| GET | `https://api-comexstat.mdic.gov.br/tables/cities?language=pt&page=1&perPage=10000` | 1 d | 30 d | `src/ferramentas.js:332` (`/tables/cities?language=pt&page=1&perPage=10000`) | Mapeia texto "Município - UF" para código IBGE de 7 dígitos quando consultar_municipios detalha por municipio. |
+| POST | `https://api-comexstat.mdic.gov.br/general?language=pt` | 6 h | 30 d | `src/ferramentas.js:421` (`const caminho = '/general?language=pt';`) | Consulta dados gerais de exportação ou importação desde 1997 em consultar_comercio. |
+| POST | `https://api-comexstat.mdic.gov.br/cities?language=pt` | 6 h | 30 d | `src/ferramentas.js:470` (`const caminho = '/cities?language=pt';`) | Consulta dados municipais de exportação ou importação desde 1997 em consultar_municipios. |
 
 ### Scripts npm e dependências
 
-- `npm run openapi`: `node scripts/gerar-openapi.mjs` (`package.json:9` · `"openapi":`).
-- `npm run test`: `node --test test/unidade.test.js` (`package.json:10` · `"test":`).
-- `npm run test:ao-vivo`: `node --test test/ao-vivo.test.js` (`package.json:11` · `"test:ao-vivo":`).
-- `npm run deploy`: `node scripts/gerar-openapi.mjs && npx --yes wrangler@4.166.0 deploy` (`package.json:12` · `"deploy":`).
-- **Dependências npm declaradas**: nenhuma em `dependencies` ou `devDependencies` (usa `wrangler@4.166.0` sob demanda via `npx --yes` em `deploy`).
+- `npm run typecheck`: `tsc --noEmit` (`package.json:9` · `"typecheck":`).
+- `npm run openapi`: `node scripts/gerar-openapi.mjs` (`package.json:10` · `"openapi":`).
+- `npm run test`: `node --test test/unidade.test.js` (`package.json:11` · `"test":`).
+- `npm run test:ao-vivo`: `node --test test/ao-vivo.test.js` (`package.json:12` · `"test:ao-vivo":`).
+- `npm run deploy`: `node scripts/gerar-openapi.mjs && npx --yes wrangler@4.166.0 deploy` (`package.json:13` · `"deploy":`).
+- **Dependências de produção**: nenhuma (`0`). **Dependências de desenvolvimento**: `@types/node@^26.6.12`, `typescript@^7.1.2` (apenas verificação estática `tsc --noEmit`; `wrangler@4.166.0` segue sob demanda via `npx --yes` em `deploy`).
 
-## 3. Inventário exaustivo dos arquivos versionados (18 arquivos)
+## 3. Inventário exaustivo dos arquivos versionados (21 arquivos, excluindo `docs/ATLAS.{json,md}`)
 
-Contagens medidas diretamente nos blobs de `HEAD` (`git show HEAD:<arquivo>`) em LF.
+Contagens medidas diretamente nos arquivos consolidados em LF.
 
 ### `.gitignore`
 - **Métricas**: 2 linhas LF · 25 bytes LF · 25 caracteres UTF-8 · categoria `configuracao` · auditoria: incluído
@@ -239,23 +243,32 @@ Contagens medidas diretamente nos blobs de `HEAD` (`git show HEAD:<arquivo>`) em
 - **Por quê**: Commits e36ec9d, abde50c (PR #1), 621c3ce (PR #2) e 4cadbb3 (PR #3): expõe contrato legível por máquinas diretamente no Worker sem custo de geração por requisição.
 - **Símbolos verificados**: `openapi.json:2` (`"openapi": "3.1.0"`), `openapi.json:37` (`"/atualizacao"`), `openapi.json:159` (`"/comercio"`), `openapi.json:363` (`"/municipios"`), `openapi.json:711` (`"Procedencia"`)
 
-### `package.json`
-- **Métricas**: 14 linhas LF · 488 bytes LF · 486 caracteres UTF-8 · categoria `configuracao` · auditoria: incluído
-- **Entradas**: Metadados ESM do pacote transformai-mcp-comexstat
-- **Saídas**: Versão 0.2.0, licença Apache-2.0 e 4 scripts npm (openapi, test, test:ao-vivo, deploy)
+### `package-lock.json`
+- **Métricas**: 427 linhas LF · 13878 bytes LF · 13878 caracteres UTF-8 · categoria `configuracao` · auditoria: excluído
+- **Entradas**: Resolução determinística de devDependencies declaradas em package.json
+- **Saídas**: Árvore travada de pacotes para instalação reproduzível via npm ci
 - **Dependências (imports)**: nenhum import
-- **O que faz**: Declara o projeto como módulo ES privado sem dependências npm instaladas e define os scripts de geração do OpenAPI, testes unitários/ao vivo e deploy via npx wrangler@4.166.0.
-- **Por quê**: Commits e36ec9d (configuração inicial) e abde50c / PR #1 (versão 0.2.0): padroniza execução local e publicação do Worker; fixação exata na versão wrangler@4.166.0 tem motivo não registrado no histórico.
-- **Símbolos verificados**: `package.json:3` (`"version": "0.2.0"`), `package.json:9` (`"openapi"`), `package.json:10` (`"test"`), `package.json:11` (`"test:ao-vivo"`), `package.json:12` (`"deploy"`)
+- **O que faz**: Fixa versões exatas e hashes de integridade de typescript e @types/node usados apenas em tempo de verificação estática (npm run typecheck).
+- **Por quê**: Entrega consolidada #2027 (migração TypeScript estrita D-0093): garante reprodutibilidade do typecheck na CI local sem impactar o bundle do Worker.
+- **Símbolos verificados**: `package-lock.json:2` (`"name": "transformai-mcp-comexstat"`), `package-lock.json:4` (`"lockfileVersion": 3`)
+
+### `package.json`
+- **Métricas**: 19 linhas LF · 607 bytes LF · 605 caracteres UTF-8 · categoria `configuracao` · auditoria: incluído
+- **Entradas**: Metadados ESM do pacote transformai-mcp-comexstat
+- **Saídas**: Versão 0.2.0, licença Apache-2.0, devDependencies (@types/node, typescript) e 5 scripts npm (typecheck, openapi, test, test:ao-vivo, deploy)
+- **Dependências (imports)**: nenhum import
+- **O que faz**: Declara o projeto como módulo ES privado com devDependencies estritamente de tipagem (@types/node e typescript) e define os scripts de typecheck, geração do OpenAPI, testes unitários/ao vivo e deploy via npx wrangler@4.166.0.
+- **Por quê**: Commits e36ec9d (configuração inicial), abde50c / PR #1 (versão 0.2.0) e entrega consolidada #2027 (migração TypeScript estrita D-0093): padroniza checagem estática, execução local e publicação do Worker; fixação exata na versão wrangler@4.166.0 tem motivo não registrado no histórico.
+- **Símbolos verificados**: `package.json:3` (`"version": "0.2.0"`), `package.json:9` (`"typecheck"`), `package.json:10` (`"openapi"`), `package.json:11` (`"test"`), `package.json:12` (`"test:ao-vivo"`), `package.json:13` (`"deploy"`), `package.json:15` (`"devDependencies"`)
 
 ### `scripts/gerar-openapi.mjs`
-- **Métricas**: 74 linhas LF · 7223 bytes LF · 7179 caracteres UTF-8 · categoria `script` · auditoria: incluído
+- **Métricas**: 104 linhas LF · 8151 bytes LF · 8107 caracteres UTF-8 · categoria `script` · auditoria: incluído
 - **Entradas**: ferramentas.json via readFileSync
 - **Saídas**: Grava openapi.json formatado com 2 espaços e registra no stdout a contagem de caminhos
 - **Dependências (imports)**: `node:fs`
-- **O que faz**: Constrói a especificação OpenAPI 3.1.0 reaproveitando títulos, descrições e inputSchema de ferramentas.json, acrescentando metadados de servidor, tags, exemplos de café em MG e schemas de resposta.
-- **Por quê**: Comentário scripts/gerar-openapi.mjs:1 e commits e36ec9d, abde50c (PR #1), 621c3ce (PR #2) e 4cadbb3 (PR #3): mantém API REST e MCP sincronizados a partir das mesmas definições.
-- **Símbolos verificados**: `scripts/gerar-openapi.mjs:5` (`const ferramentas = JSON.parse`), `scripts/gerar-openapi.mjs:12` (`const spec = {`), `scripts/gerar-openapi.mjs:73` (`writeFileSync(`)
+- **O que faz**: Constrói a especificação OpenAPI 3.1.0 reaproveitando títulos, descrições e inputSchema de ferramentas.json (com lookup validado via obterFerramenta e tipagem JSDoc estrita), acrescentando metadados de servidor, tags, exemplos de café em MG e schemas de resposta.
+- **Por quê**: Comentário scripts/gerar-openapi.mjs:1, commits e36ec9d, abde50c (PR #1), 621c3ce (PR #2), 4cadbb3 (PR #3) e entrega consolidada #2027 (tipagem estrita D-0093): mantém API REST e MCP sincronizados a partir das mesmas definições.
+- **Símbolos verificados**: `scripts/gerar-openapi.mjs:8` (`const ferramentas = JSON.parse`), `scripts/gerar-openapi.mjs:15` (`const obterFerramenta =`), `scripts/gerar-openapi.mjs:42` (`const spec = {`), `scripts/gerar-openapi.mjs:103` (`writeFileSync(`)
 
 ### `server.json`
 - **Métricas**: 17 linhas LF · 578 bytes LF · 570 caracteres UTF-8 · categoria `contrato` · auditoria: incluído
@@ -267,65 +280,77 @@ Contagens medidas diretamente nos blobs de `HEAD` (`git show HEAD:<arquivo>`) em
 - **Símbolos verificados**: `server.json:2` (`"name": "br.app.transformai/comexstat"`), `server.json:5` (`"version": "0.2.0"`), `server.json:13` (`"streamable-http"`)
 
 ### `src/codigos.js`
-- **Métricas**: 59 linhas LF · 2870 bytes LF · 2840 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
+- **Métricas**: 85 linhas LF · 3444 bytes LF · 3414 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
 - **Entradas**: Siglas de UF (2 letras) e códigos de município de 7 dígitos (IBGE ou Comex Stat)
-- **Saídas**: Tabela UF (27 estados), códigos convertidos entre IBGE e Comex Stat e exceção ErroEntrada
+- **Saídas**: Tabela UF (27 estados), obterUf(), códigos convertidos entre IBGE e Comex Stat e exceção ErroEntrada
 - **Dependências (imports)**: nenhum import
-- **O que faz**: Mapeia as 27 UFs (com 13 divergências entre IBGE e Comex Stat), traduz municípios nos 4 prefixos divergentes (GO 52<->53, MS 50<->52, SP 35<->34, DF 53<->54) e valida entradas rejeitando UF desconhecida ou código fora de 7 dígitos.
-- **Por quê**: Comentários src/codigos.js:1-4,35-36 e commits e36ec9d e f504d06: evita consultas silenciosamente erradas na API oficial, que adota numeração própria conferida em 24/11/2026 contra /tables/uf, /tables/cities e IBGE.
-- **Símbolos verificados**: `src/codigos.js:5` (`export const UF = {`), `src/codigos.js:37` (`const PREFIXO_IBGE_PARA_COMEX =`), `src/codigos.js:38` (`const PREFIXO_COMEX_PARA_IBGE =`), `src/codigos.js:40` (`export function ufParaComex(`), `src/codigos.js:46` (`export function municipioIbgeParaComex(`), `src/codigos.js:53` (`export function municipioComexParaIbge(`), `src/codigos.js:59` (`export class ErroEntrada`)
+- **O que faz**: Mapeia as 27 UFs (com 13 divergências entre IBGE e Comex Stat), traduz municípios nos 4 prefixos divergentes (GO 52<->53, MS 50<->52, SP 35<->34, DF 53<->54) e valida entradas via obterUf() com Object.hasOwn contra chaves de protótipo e regex de 7 dígitos.
+- **Por quê**: Comentários src/codigos.js:1-2,7,39-40, commits e36ec9d e f504d06 e entrega consolidada #2027 (Object.hasOwn e tipagem estrita): evita consultas silenciosamente erradas na API oficial, que adota numeração própria conferida em 24/11/2026 contra /tables/uf, /tables/cities e IBGE.
+- **Símbolos verificados**: `src/codigos.js:9` (`export const UF = {`), `src/codigos.js:42` (`const PREFIXO_IBGE_PARA_COMEX =`), `src/codigos.js:44` (`const PREFIXO_COMEX_PARA_IBGE =`), `src/codigos.js:50` (`export function obterUf(`), `src/codigos.js:60` (`export function ufParaComex(`), `src/codigos.js:68` (`export function municipioIbgeParaComex(`), `src/codigos.js:79` (`export function municipioComexParaIbge(`), `src/codigos.js:85` (`export class ErroEntrada`)
 
 ### `src/comexstat.js`
-- **Métricas**: 75 linhas LF · 3371 bytes LF · 3365 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
+- **Métricas**: 107 linhas LF · 4524 bytes LF · 4518 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
 - **Entradas**: Dependências injetáveis { fetch, cache }; caminho MDIC e opções { corpo, chaveCache, ttl, aoUsarCopia, aoObter }
 - **Saídas**: Constante API, classe ErroFonte e fábrica criarCliente() que retorna { obter } com JSON validado da API oficial ou cópia em cache
 - **Dependências (imports)**: nenhum import
-- **O que faz**: Executa requisições GET/POST à API do Comex Stat com User-Agent próprio, chaveia o cache por SHA-256 de método+URL+corpo, devolve entradas frescas dentro do TTL ou cópias de até 30 dias quando a fonte falha/estoura 15 s (acionando aoUsarCopia) e rejeita respostas HTTP não-2xx ou success:false com ErroFonte.
-- **Por quê**: Comentários src/comexstat.js:1,31 e commits e36ec9d (evitar sobrecarga no MDIC), 4cadbb3 / PR #3 (URL do User-Agent) e bf48eab / PR #4 (contingência de 30 dias em quedas do MDIC).
-- **Símbolos verificados**: `src/comexstat.js:2` (`export const API =`), `src/comexstat.js:3` (`const AGENTE =`), `src/comexstat.js:4` (`const RETENCAO =`), `src/comexstat.js:5` (`const TEMPO_LIMITE =`), `src/comexstat.js:6` (`const CABECALHO_DATA =`), `src/comexstat.js:7` (`const VERSAO_CACHE = 'v2'`), `src/comexstat.js:9` (`export class ErroFonte`), `src/comexstat.js:11` (`async function sha256(`), `src/comexstat.js:19` (`export function criarCliente(`)
+- **O que faz**: Executa requisições GET/POST à API do Comex Stat com User-Agent 0.2.0, chaveia o cache com prefixo v2 e SHA-256 (suportando chaveCache amarrada à edição do MDIC), devolve entradas frescas dentro do TTL ou cópias válidas de até 30 dias quando a fonte falha/estoura 15 s (protegendo Date.parse contra cabeçalho ausente ou corrompido, acionando aoUsarCopia e informando via aoObter o instante real de obtenção) e rejeita respostas HTTP não-2xx ou success:false com ErroFonte.
+- **Por quê**: Comentários src/comexstat.js:1,58, commits e36ec9d (evitar sobrecarga no MDIC), 4cadbb3 / PR #3 (URL do User-Agent), bf48eab / PR #4 (contingência de 30 dias em quedas do MDIC), bdbed9f / PR #6 / card #1971 (prefixo v2, chaveCache por edição do MDIC e callback aoObter) e entrega consolidada #2027 (User-Agent 0.2.0, proteção de Date.parse e tipagem estrita).
+- **Símbolos verificados**: `src/comexstat.js:2` (`export const API =`), `src/comexstat.js:3` (`const AGENTE =`), `src/comexstat.js:4` (`const RETENCAO =`), `src/comexstat.js:5` (`const TEMPO_LIMITE =`), `src/comexstat.js:6` (`const CABECALHO_DATA =`), `src/comexstat.js:7` (`const VERSAO_CACHE = 'v2'`), `src/comexstat.js:13` (`export class ErroFonte`), `src/comexstat.js:19` (`async function sha256(`), `src/comexstat.js:28` (`function descreverErro(`), `src/comexstat.js:40` (`export function criarCliente(`)
 
 ### `src/ferramentas.js`
-- **Métricas**: 334 linhas LF · 15716 bytes LF · 15635 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
+- **Métricas**: 534 linhas LF · 23117 bytes LF · 23040 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
 - **Entradas**: Nome da ferramenta, argumentos brutos e contexto { cliente }; definições de ferramentas.json
 - **Saídas**: Reexportação de definicoes e função executar() retornando { resultado } ou { erro, tipo }
 - **Dependências (imports)**: `../ferramentas.json`, `./comexstat.js`, `./codigos.js`, `./validacao.js`
 - **O que faz**: Valida argumentos contra o JSON Schema, traduz filtros de UF/município/métricas/detalhamento para o formato da API do MDIC (deduplicando e canonizando ordem na chave de cache via chaveConsulta), consulta a edição (/dates/updated) antes dos dados para amarrar cache e procedência à mesma edição do MDIC, normaliza campos/números, aplica descoberta progressiva (resumo com top N categorias em US$ FOB ou primeira métrica presente + outros, contabilizando também linhas cortadas acima de 500 sem perda silenciosa) e anexa procedência completa com consultado_em no instante real da coleta, traduções e avisos de cópia vencida.
-- **Por quê**: Comentários src/ferramentas.js:1,13,72-73,152,309 e commits e36ec9d (interface com procedência), abde50c / PR #1 (descoberta progressiva para reduzir volume de contexto), bf48eab / PR #4 (remoção de mapaCidades em memória e registro de cópias vencidas na procedência) e bdbed9f / PR #6 / card #1971 (acoplamento do cache à edição do MDIC, canonização/deduplicação de filtros e preservação de consultado_em real).
-- **Símbolos verificados**: `src/ferramentas.js:12` (`const MAX_LINHAS = 500`), `src/ferramentas.js:14` (`const LIMITE_RESUMO = 10`), `src/ferramentas.js:41` (`function normalizarLinha(`), `src/ferramentas.js:50` (`function somar(`), `src/ferramentas.js:74` (`function resumir(`), `src/ferramentas.js:119` (`function chaveConsulta(`), `src/ferramentas.js:134` (`function conferirPeriodo(`), `src/ferramentas.js:138` (`function metricasDe(`), `src/ferramentas.js:147` (`async function atualizacaoDe(`), `src/ferramentas.js:153` (`function procedencia(`), `src/ferramentas.js:167` (`function filtrosUf(`), `src/ferramentas.js:175` (`async function cidadesPorNome(`), `src/ferramentas.js:180` (`const executores = {`), `src/ferramentas.js:310` (`export async function executar(`)
+- **Por quê**: Comentários src/ferramentas.js:1,45,160-161,286,495, commits e36ec9d (interface com procedência), abde50c / PR #1 (descoberta progressiva), bf48eab / PR #4 (remoção de mapaCidades em memória e aviso de cópia vencida), bdbed9f / PR #6 / card #1971 (cache amarrado à edição do MDIC e consultado_em real), 609f9d1 / PR #8 (ordenação sem fob e contabilização de linhas truncadas em outros) e entrega consolidada #2027 (Object.hasOwn e tipagem estrita).
+- **Símbolos verificados**: `src/ferramentas.js:44` (`const MAX_LINHAS = 500`), `src/ferramentas.js:46` (`const LIMITE_RESUMO = 10`), `src/ferramentas.js:111` (`function normalizarLinha(`), `src/ferramentas.js:125` (`function somar(`), `src/ferramentas.js:149` (`function campoOrdenacao(`), `src/ferramentas.js:167` (`function resumir(`), `src/ferramentas.js:239` (`function chaveConsulta(`), `src/ferramentas.js:257` (`function conferirPeriodo(`), `src/ferramentas.js:266` (`function metricasDe(`), `src/ferramentas.js:281` (`async function atualizacaoDe(`), `src/ferramentas.js:299` (`function procedencia(`), `src/ferramentas.js:319` (`function filtrosUf(`), `src/ferramentas.js:331` (`async function cidadesPorNome(`), `src/ferramentas.js:337` (`const executores = {`), `src/ferramentas.js:502` (`export async function executar(`)
+
 ### `src/index.js`
-- **Métricas**: 21 linhas LF · 954 bytes LF · 953 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
+- **Métricas**: 28 linhas LF · 1171 bytes LF · 1170 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
 - **Entradas**: Request HTTP recebida pelo Worker Cloudflare; dependência opcional deps.cliente para testes
 - **Saídas**: Objeto Worker { fetch } exportado como default e fábrica criarApp(deps) para injeção de cliente
 - **Dependências (imports)**: `./comexstat.js`, `./mcp.js`, `./rest.js`
 - **O que faz**: Instancia o cliente MDIC com caches.default quando não injetado, roteia /mcp/comexstat e /mcp/comexstat/ para tratarMcp, prefixo /api/v1/comexstat para tratarRest e responde 404 para demais caminhos.
 - **Por quê**: Comentários src/index.js:1-3 e commits e36ec9d (entrada única do Worker para MCP e REST) e 621c3ce / PR #2 (marca no cabeçalho).
-- **Símbolos verificados**: `src/index.js:8` (`export function criarApp(`), `src/index.js:14` (`if (url.pathname === '/mcp/comexstat'`), `src/index.js:15` (`if (url.pathname.startsWith('/api/v1/comexstat'))`), `src/index.js:21` (`export default criarApp();`)
+- **Símbolos verificados**: `src/index.js:15` (`export function criarApp(`), `src/index.js:21` (`if (url.pathname === '/mcp/comexstat'`), `src/index.js:22` (`if (url.pathname.startsWith('/api/v1/comexstat'))`), `src/index.js:28` (`export default criarApp();`)
 
 ### `src/mcp.js`
-- **Métricas**: 82 linhas LF · 4229 bytes LF · 4193 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
+- **Métricas**: 126 linhas LF · 5540 bytes LF · 5504 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
 - **Entradas**: Request HTTP em /mcp/comexstat e contexto { cliente }
 - **Saídas**: Respostas JSON-RPC 2.0 (200), aceitação de notificações/respostas (202), CORS preflight (204), redirecionamento HTML (302) ou 405; exporta VERSOES, CORS e tratarMcp
 - **Dependências (imports)**: `./ferramentas.js`
 - **O que faz**: Implementa servidor MCP sem estado sobre Streamable HTTP suportando initialize (versões 2025-11-25, 2025-06-18, 2025-03-26), ping, tools/list e tools/call (retornando content textual JSON e structuredContent, ou isError em falhas de entrada/fonte), rejeita lotes JSON-RPC e redireciona GET text/html ao repositório no GitHub.
-- **Por quê**: Comentários src/mcp.js:1-2,55,69 e commits e36ec9d (MCP sem estado sem SSE), abde50c / PR #1 (versão 0.2.0 e instruções de descoberta progressiva), 621c3ce / PR #2 (marca) e 4cadbb3 / PR #3 (GET HTML para o GitHub).
-- **Símbolos verificados**: `src/mcp.js:5` (`export const VERSOES =`), `src/mcp.js:6` (`const SERVIDOR = {`), `src/mcp.js:12` (`const INSTRUCOES =`), `src/mcp.js:18` (`export const CORS = {`), `src/mcp.js:31` (`async function responder(`), `src/mcp.js:52` (`export async function tratarMcp(`)
+- **Por quê**: Comentários src/mcp.js:1-2,97,113, commits e36ec9d (MCP sem estado sem SSE), abde50c / PR #1 (versão 0.2.0 e instruções de descoberta progressiva), 621c3ce / PR #2 (marca), 4cadbb3 / PR #3 (GET HTML para o GitHub) e entrega consolidada #2027 (tipagem estrita).
+- **Símbolos verificados**: `src/mcp.js:8` (`export const VERSOES =`), `src/mcp.js:9` (`const SERVIDOR = {`), `src/mcp.js:15` (`const INSTRUCOES =`), `src/mcp.js:22` (`export const CORS = {`), `src/mcp.js:66` (`async function responder(`), `src/mcp.js:94` (`export async function tratarMcp(`)
 
 ### `src/rest.js`
-- **Métricas**: 49 linhas LF · 2311 bytes LF · 2308 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
+- **Métricas**: 68 linhas LF · 2951 bytes LF · 2948 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
 - **Entradas**: Request HTTP sob /api/v1/comexstat e contexto { cliente }; contrato estático openapi.json
 - **Saídas**: Respostas JSON formatadas com CORS (200/400/404/500/502), preflight 204 e redirecionamento 302 na raiz
 - **Dependências (imports)**: `../openapi.json`, `./ferramentas.js`, `./mcp.js`
-- **O que faz**: Mapeia 5 rotas REST às mesmas ferramentas do MCP (GET /atualizacao, GET /produtos, GET /paises, POST /comercio, POST /municipios), serve GET /openapi.json com Cache-Control: private, no-cache, redireciona GET / para a documentação, converte erros de entrada em 400 e de fonte em 502 e trata SyntaxError de resposta 2xx não-JSON do MDIC como HTTP 502 JSON com CORS (demais erros inesperados como HTTP 500 JSON com CORS).
-- **Por quê**: Comentário src/rest.js:1, commits e36ec9d (paridade REST com MCP), abde50c / PR #1 (query param detalhe em /produtos) e fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache em /openapi.json).
-- **Símbolos verificados**: `src/rest.js:6` (`const BASE = '/api/v1/comexstat'`), `src/rest.js:7` (`const ROTAS = {`), `src/rest.js:15` (`function json(`), `src/rest.js:19` (`export async function tratarRest(`), `src/rest.js:23` (`'Cache-Control': 'private, no-cache'`)
+- **O que faz**: Mapeia 5 rotas REST às mesmas ferramentas do MCP com lookup seguro via Object.hasOwn (GET /atualizacao, GET /produtos, GET /paises, POST /comercio, POST /municipios), serve GET /openapi.json com Cache-Control: private, no-cache, redireciona GET / para a documentação, converte erros de entrada em 400 e de fonte em 502 e trata SyntaxError de resposta 2xx não-JSON do MDIC como HTTP 502 JSON com CORS (demais erros inesperados como HTTP 500 JSON com CORS).
+- **Por quê**: Comentário src/rest.js:1, commits e36ec9d (paridade REST com MCP), abde50c / PR #1 (query param detalhe em /produtos), fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache em /openapi.json), 609f9d1 / PR #8 (tratamento de SyntaxError 2xx como 502 JSON+CORS) e entrega consolidada #2027 (Object.hasOwn e tipagem estrita).
+- **Símbolos verificados**: `src/rest.js:10` (`const BASE = '/api/v1/comexstat'`), `src/rest.js:13` (`const ROTAS = {`), `src/rest.js:27` (`function json(`), `src/rest.js:36` (`export async function tratarRest(`), `src/rest.js:40` (`'Cache-Control': 'private, no-cache'`)
+
+### `src/tipos.d.ts`
+- **Métricas**: 262 linhas LF · 6106 bytes LF · 6106 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
+- **Entradas**: Contratos de dados do Worker (MCP, REST, MDIC, JSON Schema, Cache API)
+- **Saídas**: Definições TypeScript estritas consumidas via JSDoc @typedef em src/*.js e scripts/gerar-openapi.mjs
+- **Dependências (imports)**: nenhum import
+- **O que faz**: Declara interfaces e tipos literais para ferramentas, filtros/corpos/respostas da API do MDIC, procedência, resumo, validação JSON Schema, CacheStorage.default do Cloudflare Workers e dependências do app.
+- **Por quê**: Entrega consolidada #2027 (D-0093): centraliza a tipagem estrita sem any nem passo de transpilação, mantendo src/*.js executável diretamente pelo Wrangler e Node.js.
+- **Símbolos verificados**: `src/tipos.d.ts:3` (`export interface CacheComexstat`), `src/tipos.d.ts:16` (`export interface EsquemaJson`), `src/tipos.d.ts:33` (`export interface DefinicaoFerramenta`), `src/tipos.d.ts:63` (`export interface ClienteComexstat`), `src/tipos.d.ts:164` (`export interface Procedencia`), `src/tipos.d.ts:214` (`export type ResultadoExecucao`)
+
 ### `src/validacao.js`
-- **Métricas**: 47 linhas LF · 2836 bytes LF · 2826 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
+- **Métricas**: 66 linhas LF · 3688 bytes LF · 3675 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
 - **Entradas**: Subconjunto de JSON Schema (de ferramentas.json) e valor de entrada
 - **Saídas**: Valor validado ou lançamento de ErroEntrada em português
 - **Dependências (imports)**: `./codigos.js`
-- **O que faz**: Valida recursivamente objetos (required, additionalProperties:false, properties), listas (minItems, maxItems, items), strings (enum, pattern, minLength, maxLength), booleanos e inteiros (Number.isInteger, minimum, maximum).
-- **Por quê**: Comentário src/validacao.js:1 e commit e36ec9d: evita dependências externas no Worker validando apenas os recursos de schema previstos na implementação inicial.
-- **Símbolos verificados**: `src/validacao.js:4` (`export function validar(`), `src/validacao.js:5` (`if (esquema.type === 'object')`), `src/validacao.js:21` (`if (esquema.type === 'array')`), `src/validacao.js:28` (`if (esquema.type === 'string')`), `src/validacao.js:36` (`if (esquema.type === 'boolean')`), `src/validacao.js:40` (`if (esquema.type === 'integer')`)
+- **O que faz**: Valida recursivamente objetos (required, additionalProperties:false com Object.hasOwn contra chaves herdadas de protótipo, properties), listas (minItems, maxItems, items), strings (enum, pattern, minLength, maxLength), booleanos, inteiros (Number.isInteger, minimum, maximum) e números (Number.isFinite, minimum, maximum).
+- **Por quê**: Comentário src/validacao.js:1, commits e36ec9d, 609f9d1 / PR #8 (validação de integer com minimum/maximum) e entrega consolidada #2027 (validação de number com finitude/faixas, Object.hasOwn e tipagem estrita): evita dependências externas no Worker mantendo validação completa do subconjunto de JSON Schema usado.
+- **Símbolos verificados**: `src/validacao.js:12` (`export function validar(`), `src/validacao.js:13` (`if (esquema.type === 'object')`), `src/validacao.js:31` (`if (esquema.type === 'array')`), `src/validacao.js:41` (`if (esquema.type === 'string')`), `src/validacao.js:49` (`if (esquema.type === 'boolean')`), `src/validacao.js:53` (`if (esquema.type === 'integer')`), `src/validacao.js:59` (`if (esquema.type === 'number')`)
+
 ### `test/ao-vivo.test.js`
 - **Métricas**: 54 linhas LF · 3020 bytes LF · 3001 caracteres UTF-8 · categoria `teste` · auditoria: incluído
 - **Entradas**: Worker montado com criarCliente() real acessando https://api-comexstat.mdic.gov.br
@@ -336,13 +361,23 @@ Contagens medidas diretamente nos blobs de `HEAD` (`git show HEAD:<arquivo>`) em
 - **Símbolos verificados**: `test/ao-vivo.test.js:8` (`async function chamar(`), `test/ao-vivo.test.js:18` (`test('atualização'`), `test/ao-vivo.test.js:48` (`test('município de SP pelo código IBGE`)
 
 ### `test/unidade.test.js`
-- **Métricas**: 649 linhas LF · 33681 bytes LF · 33559 caracteres UTF-8 · categoria `teste` · auditoria: incluído
+- **Métricas**: 689 linhas LF · 35868 bytes LF · 35743 caracteres UTF-8 · categoria `teste` · auditoria: incluído
 - **Entradas**: Worker com clienteFalso e ambienteCache (mocks de Date.now, fetch e Cache em memória)
-- **Saídas**: 25 testes determinísticos sem rede executados via npm test
-- **Dependências (imports)**: `node:test`, `node:assert/strict`, `../src/index.js`, `../src/comexstat.js`, `../src/codigos.js`
-- **O que faz**: Cobre cache fresco de 6 h, compatibilidade com entradas antigas sem cabeçalho, renovação de cópia vencida, contingência em 503/erro de rede/timeout de 15 s, limite exato de 30 dias, tabela de municípios vencida, procedência em REST /atualizacao, tradução de códigos IBGE, negociação MCP, consultar_comercio, descoberta progressiva (incluindo ordenação sem fob e truncamento acima de 500 linhas sem perda silenciosa), consultar_municipios, validação de erros e inteiros (limite) sem chamar fonte, HTTP/CORS, REST/OpenAPI com Cache-Control privado e tratamento de SyntaxError 2xx como 502 JSON+CORS, virada de edição do MDIC, preservação de consultado_em e canonização de chave de cache.
-- **Por quê**: Comentário test/unidade.test.js:1 e commits e36ec9d (7 testes iniciais), abde50c / PR #1 (+1 teste de descoberta progressiva), bf48eab / PR #4 (+9 testes de cache/cópia em queda), fb18efa / PR #5 / card #1130 (asserção Cache-Control private, no-cache) e bdbed9f / PR #6 / card #1971 (+4 testes de virada de edição, consultado_em real e canonização de chave).
-- **Símbolos verificados**: `test/unidade.test.js:8` (`function clienteFalso(`), `test/unidade.test.js:29` (`async function rpc(`), `test/unidade.test.js:42` (`function ambienteCache(`), `test/unidade.test.js:54` (`async function chamarFerramenta(`), `test/unidade.test.js:323` (`test('REST: mesma ferramenta, OpenAPI servido`)
+- **Saídas**: 27 testes determinísticos sem rede executados via npm test
+- **Dependências (imports)**: `node:test`, `node:assert/strict`, `../src/index.js`, `../src/comexstat.js`, `../src/codigos.js`, `../src/validacao.js`
+- **O que faz**: Cobre cache fresco de 6 h, compatibilidade com entradas antigas sem cabeçalho, renovação de cópia vencida, contingência em 503/erro de rede/timeout de 15 s, limite exato de 30 dias, tabela de municípios vencida, procedência em REST /atualizacao, tradução de códigos IBGE, negociação MCP, consultar_comercio, descoberta progressiva (ordenação sem fob e truncamento acima de 500 linhas sem perda silenciosa), consultar_municipios, validação de erros/inteiros/números/finitude e bloqueio de chaves de protótipo sem chamar fonte, HTTP/CORS, REST/OpenAPI com Cache-Control privado e tratamento de SyntaxError 2xx como 502 JSON+CORS, virada de edição do MDIC, preservação de consultado_em, canonização de chave de cache, User-Agent 0.2.0 e rejeição de cabeçalho de data corrompido no cache.
+- **Por quê**: Comentário test/unidade.test.js:1, commits e36ec9d (7 testes iniciais), abde50c / PR #1 (+1 teste de descoberta progressiva), bf48eab / PR #4 (+9 testes de cache/cópia em queda), fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache), bdbed9f / PR #6 / card #1971 (+4 testes de edição/consultado_em/chave), 609f9d1 / PR #8 (+4 testes C-01..C-04) e entrega consolidada #2027 (+2 testes de validação numérica/protótipo, User-Agent 0.2.0 e data corrompida no cache).
+- **Símbolos verificados**: `test/unidade.test.js:9` (`function clienteFalso(`), `test/unidade.test.js:30` (`async function rpc(`), `test/unidade.test.js:43` (`function ambienteCache(`), `test/unidade.test.js:55` (`async function chamarFerramenta(`), `test/unidade.test.js:324` (`test('REST: mesma ferramenta, OpenAPI servido`), `test/unidade.test.js:652` (`test('validação: number e integer`), `test/unidade.test.js:673` (`test('cliente Comex Stat: envia User-Agent 0.2.0`)
+
+### `tsconfig.json`
+- **Métricas**: 24 linhas LF · 511 bytes LF · 511 caracteres UTF-8 · categoria `configuracao` · auditoria: incluído
+- **Entradas**: Fontes JS/TS em src/ e scripts/gerar-openapi.mjs
+- **Saídas**: Configuração de checagem estática estrita do compilador TypeScript (tsc --noEmit)
+- **Dependências (imports)**: nenhum import
+- **O que faz**: Ativa target ES2022, module/moduleResolution NodeNext, lib ES2023+WebWorker, allowJs, checkJs, resolveJsonModule, strict, noImplicitAny, strictNullChecks, noUncheckedIndexedAccess e noEmit para validar todo o código-fonte sem emitir artefatos.
+- **Por quê**: Entrega consolidada #2027 (D-0093): viabiliza migração gradual estrita para TypeScript preservando compatibilidade total com wrangler.jsonc (main: src/index.js) e testes Node.js.
+- **Símbolos verificados**: `tsconfig.json:8` (`"allowJs": true`), `tsconfig.json:9` (`"checkJs": true`), `tsconfig.json:11` (`"strict": true`), `tsconfig.json:14` (`"noUncheckedIndexedAccess": true`), `tsconfig.json:15` (`"noEmit": true`)
+
 ### `wrangler.jsonc`
 - **Métricas**: 14 linhas LF · 566 bytes LF · 564 caracteres UTF-8 · categoria `infraestrutura` · auditoria: incluído
 - **Entradas**: Configuração de deploy do Cloudflare Worker transformai-mcp-comexstat
@@ -352,10 +387,10 @@ Contagens medidas diretamente nos blobs de `HEAD` (`git show HEAD:<arquivo>`) em
 - **Por quê**: Comentários wrangler.jsonc:1-2 e commit e36ec9d: publica MCP e API REST no domínio oficial sem segredos nem bancos; motivo não registrado no histórico para a data exata compatibility_date 2026-10-23 e para a habilitação de observability.
 - **Símbolos verificados**: `wrangler.jsonc:4` (`"name": "transformai-mcp-comexstat"`), `wrangler.jsonc:5` (`"main": "src/index.js"`), `wrangler.jsonc:6` (`"compatibility_date": "2026-10-23"`), `wrangler.jsonc:10` (`transformai.app.br/mcp/comexstat*`), `wrangler.jsonc:11` (`transformai.app.br/api/v1/comexstat*`)
 
-## 4. Changelog completo (`git log HEAD`)
+## 4. Changelog completo (`git log origin/main`)
 
-Histórico com **15 commits** (6 commits de merge e 9 commits regulares) de 2026-11-24 a 2026-12-25.
-Identificadores em `HEAD`: **2 cards do Kanban** (#1130, #1971), **6 PRs mesclados** (#1, #2, #3, #4, #5, #6) e **0 issues** abertas no repositório.
+Histórico em `origin/main` com **22 commits** (8 commits de merge e 14 commits regulares) de 2026-11-24 a 2026-12-25.
+Identificadores em `origin/main`: **3 cards do Kanban** (#1130, #1727, #1971), **8 PRs mesclados** (#1, #2, #3, #4, #5, #6, #7, #8), **1 PR aberto fora de main** (#9, consolidado nesta entrega #2027) e **0 issues** abertas no repositório.
 
 ### Arquivos e símbolos retirados ou substituídos
 
@@ -368,8 +403,15 @@ Identificadores em `HEAD`: **2 cards do Kanban** (#1130, #1971), **6 PRs mesclad
 
 | Data | SHA | Merge | Card Kanban / PR / Issue | Resumo | Arquivos afetados |
 | --- | --- | --- | --- | --- | --- |
-| 2026-12-25 | `73e7936` | sim (87efabc + bdbed9f) | Card #1971 · PR #6 | Mescla PR #6 (fix/1971-cache-edicao-mdic): amarra cache e procedência à edição do MDIC e preserva consultado_em real. | M `src/comexstat.js`, M `src/ferramentas.js`, M `test/unidade.test.js` |
-| 2026-12-24 | `bdbed9f` | não | Card #1971 · PR #6 | Inclui edição do MDIC e prefixo v2 na chave de cache, canoniza filtros/detalhes/métricas, preserva consultado_em real e adiciona 4 testes unitários sem rede. | M `src/comexstat.js`, M `src/ferramentas.js`, M `test/unidade.test.js` |
+| 2026-12-25 | `2b17938` | sim (633d686 + 4713a90) | Card #1727 · PR #8 | Mescla PR #8 (fix/1727-auditoria-carbon-comexstat): aplica as 4 correções da auditoria Carbon (ordenação sem fob, truncamento acima de 500 linhas em outros, validação de integer e SyntaxError 2xx como 502 JSON+CORS) e sincroniza o Atlas. | M `docs/ATLAS.json`, M `docs/ATLAS.md`, M `src/ferramentas.js`, M `src/rest.js`, M `src/validacao.js`, M `test/unidade.test.js` |
+| 2026-12-25 | `4713a90` | não | Card #1727 · PR #8 | Corrige manifesto_cobertura.totais_versionados (removendo chave duplicada total_versionado) e atualiza referências de linhas de comentários em docs/ATLAS.{json,md}. | M `docs/ATLAS.json`, M `docs/ATLAS.md` |
+| 2026-12-25 | `609f9d1` | não | Card #1727 · PR #8 | Corrige C-01 (ordenação pela métrica pedida quando fob não é solicitado), C-02 (contabilização em outros de linhas truncadas acima de 500), C-03 (validação de integer com minimum/maximum) e C-04 (REST trata SyntaxError 2xx como 502 JSON com CORS), com 4 novos testes unitários. | M `docs/ATLAS.json`, M `docs/ATLAS.md`, M `src/ferramentas.js`, M `src/rest.js`, M `src/validacao.js`, M `test/unidade.test.js` |
+| 2026-12-25 | `633d686` | sim (73e7936 + e1f6319) | Card #1727 · PR #7 | Mescla PR #7 (docs/1727-atlas-comexstat): adiciona o Atlas técnico e Changelog completos em docs/ATLAS.{json,md}. | A `docs/ATLAS.json`, A `docs/ATLAS.md` |
+| 2026-12-25 | `e1f6319` | não | Card #1727 · PR #7 | Sincroniza métricas, símbolos e histórico do Atlas com o merge do PR #6 (#1971). | M `docs/ATLAS.json`, M `docs/ATLAS.md` |
+| 2026-12-25 | `73af6d5` | não | Card #1727 · PR #7 | Adiciona seção de consumidores registrados (Agente do Agro, Landing, Painel e clientes externos) e ajusta evidências no Atlas. | M `docs/ATLAS.json`, M `docs/ATLAS.md` |
+| 2026-12-24 | `725dd54` | não | Card #1727 · PR #7 | Cria docs/ATLAS.json e docs/ATLAS.md cobrindo arquitetura, rotas, ferramentas, inventário de arquivos, changelog e manifesto de cobertura. | A `docs/ATLAS.json`, A `docs/ATLAS.md` |
+| 2026-12-25 | `73e7936` | sim (87efabc + bdbed9f) | Card #1971 · PR #6 | Mescla PR #6 (fix/1971-cache-edicao-mdic): amarra cache e procedência à edição do MDIC e preserva o instante real de coleta em consultado_em. | M `src/comexstat.js`, M `src/ferramentas.js`, M `test/unidade.test.js` |
+| 2026-12-24 | `bdbed9f` | não | Card #1971 · PR #6 | Inclui edição do MDIC (atualizado_em|ultimo_mes) e prefixo v2 na chave de cache, canoniza ordem/duplicatas de filtros/detalhes/métricas, preserva o instante real de coleta em procedencia.consultado_em e adiciona 4 testes unitários sem rede. | M `src/comexstat.js`, M `src/ferramentas.js`, M `test/unidade.test.js` |
 | 2026-12-07 | `87efabc` | sim (21691f5 + fb18efa) | Card #1130 · PR #5 | Mescla PR #5 (fix/1130-cache-openapi): define Cache-Control privado na rota /openapi.json. | M `src/rest.js`, M `test/unidade.test.js` |
 | 2026-12-07 | `fb18efa` | não | Card #1130 · PR #5 | Altera Cache-Control de GET /api/v1/comexstat/openapi.json de public, max-age=3600 para private, no-cache e valida no teste unitário. | M `src/rest.js`, M `test/unidade.test.js` |
 | 2026-11-26 | `21691f5` | sim (ba2da25 + bf48eab) | PR #4 | Mescla PR #4 (copia-em-queda): entrega cópia em cache de 30 dias em caso de indisponibilidade da API do MDIC. | M `README.md`, M `src/comexstat.js`, M `src/ferramentas.js`, M `test/unidade.test.js` |
@@ -388,15 +430,16 @@ Identificadores em `HEAD`: **2 cards do Kanban** (#1130, #1971), **6 PRs mesclad
 
 | Conjunto | Arquivos | Linhas LF | Bytes LF | Caracteres UTF-8 |
 | --- | ---: | ---: | ---: | ---: |
-| Total versionado em `HEAD` | 18 | 2947 | 131696 | 130885 |
-| Incluídos na auditoria textual | 17 | 2745 | 120354 | 119543 |
-| — Incluídos sem testes | 15 | 2042 | 83653 | 82983 |
-| — Incluídos somente testes | 2 | 703 | 36701 | 36560 |
-| Excluídos da auditoria textual | 1 | 202 | 11342 | 11342 |
+| Total versionado consolidado (exceto `docs/ATLAS.{json,md}`) | 21 | 4082 | 167573 | 166760 |
+| Incluídos na auditoria textual | 19 | 3453 | 142353 | 141540 |
+| — Incluídos sem testes | 17 | 2710 | 103465 | 102796 |
+| — Incluídos somente testes | 2 | 743 | 38888 | 38744 |
+| Excluídos da auditoria textual | 2 | 629 | 25220 | 25220 |
 
 ### Arquivos excluídos
 
 - `LICENSE`: 202 linhas LF · 11342 bytes LF · 11342 caracteres UTF-8 — Texto integral padrão da Apache License 2.0 (202 linhas), sem lógica executável nem configuração.
+- `package-lock.json`: 427 linhas LF · 13878 bytes LF · 13878 caracteres UTF-8 — Lockfile gerado automaticamente pelo npm para devDependencies (@types/node e typescript), sem lógica executável.
 
 ### Artefatos locais e dependências externas fora da cobertura
 
@@ -404,5 +447,6 @@ Identificadores em `HEAD`: **2 cards do Kanban** (#1130, #1971), **6 PRs mesclad
 - `.wrangler/`: Estado local temporário do Wrangler ignorado em .gitignore.
 - API pública do Comex Stat (https://api-comexstat.mdic.gov.br)
 - Cloudflare Workers runtime (compatibility_date 2026-10-23) e Cache API (caches.default)
+- TypeScript 7.x (tsc --noEmit via npm run typecheck)
 - wrangler@4.166.0 (executado via npx --yes no script deploy)
 - Node.js ESM (node:test, node:assert/strict, node:fs)
