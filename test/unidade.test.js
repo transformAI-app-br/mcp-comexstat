@@ -687,3 +687,63 @@ test('cliente Comex Stat: envia User-Agent 0.2.0 e ignora cache com data corromp
   falhar = true;
   await assert.rejects(cliente.obter(CAMINHO_COMERCIO), ErroFonte);
 });
+
+test('buscar_pais: acha país digitado sem acento, em qualquer caixa, e reaproveita a tabela em cache', async (t) => {
+  const paises = [{ id: '160', text: 'China' }, { id: '329', text: 'Guiné' }, { id: '399', text: 'Japão' }];
+  const blocos = [{ id: '111', text: 'Mercado Comum do Sul - Mercosul' }, { id: '61', text: 'África' }];
+  let indisponivel = false;
+  // Como o MDIC: com "search", a busca ignora a caixa, mas diferencia acento.
+  const fonte = t.mock.fn(async (url) => {
+    if (indisponivel) return new Response(null, { status: 503 });
+    const { pathname, searchParams } = new URL(url);
+    const busca = (searchParams.get('search') ?? '').toLowerCase();
+    const tabela = pathname === '/tables/countries' ? paises : blocos;
+    return Response.json({ success: true, data: { list: tabela.filter((i) => i.text.toLowerCase().includes(busca)) } });
+  });
+  const { cliente, avancar } = ambienteCache(t, fonte);
+  const app = criarApp({ cliente });
+  const buscar = async (texto) => (await chamarFerramenta(app, 'buscar_pais', { texto })).structuredContent;
+
+  for (const texto of ['japao', 'JAPAO', 'japão', 'Japa\u0303o']) {
+    assert.deepEqual((await buscar(texto)).paises, [{ pais: '399', nome: 'Japão' }], texto);
+  }
+  assert.deepEqual((await buscar('guine')).paises, [{ pais: '329', nome: 'Guiné' }]);
+  const africa = await buscar('africa');
+  assert.deepEqual(africa.paises, []);
+  assert.deepEqual(africa.blocos, [{ bloco: '61', nome: 'África' }]);
+  assert.equal(fonte.mock.callCount(), 2, 'uma leitura de cada tabela, qualquer que seja o texto');
+
+  // Com a tabela vencida e o MDIC fora do ar, um texto ainda não buscado também sai da cópia.
+  avancar(7 * 24 * HORA);
+  indisponivel = true;
+  const copia = await buscar('china');
+  assert.deepEqual(copia.paises, [{ pais: '160', nome: 'China' }]);
+  assert.equal(copia.procedencia.observacoes.length, 2);
+});
+
+test('consultar_comercio: quantidade sem ncm em detalhar_por explica a exigência sem chamar a fonte', async () => {
+  const cliente = clienteFalso();
+  const app = criarApp({ cliente });
+  const mensagem = 'A métrica "quantidade" exige detalhar_por contendo "ncm". Inclua "ncm" em detalhar_por ou retire "quantidade" de metricas.';
+  const casos = [
+    { metricas: ['quantidade'] },
+    { metricas: ['fob', 'quantidade'], detalhar_por: ['pais', 'sh6'] },
+    { metricas: ['quantidade'], ncm: ['09011110'] }, // filtrar por NCM não basta para o MDIC
+  ];
+  for (const extra of casos) {
+    const r = await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, ...extra });
+    assert.equal(r.isError, true, JSON.stringify(extra));
+    assert.equal(r.content[0].text, mensagem);
+    const rest = await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/comercio', {
+      method: 'POST', body: JSON.stringify({ ...CONSULTA, ...extra }),
+    }));
+    assert.equal(rest.status, 400);
+    assert.equal((await rest.json()).erro, mensagem);
+  }
+  assert.equal(cliente.chamadas.length, 0);
+
+  const ok = await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, metricas: ['quantidade'], detalhar_por: ['pais', 'ncm'] });
+  assert.notEqual(ok.isError, true);
+  const enviado = cliente.chamadas.find((c) => c.caminho === CAMINHO_COMERCIO).corpo;
+  assert.deepEqual([enviado.details, enviado.metrics], [['country', 'ncm'], ['metricStatistic']]);
+});

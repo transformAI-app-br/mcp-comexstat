@@ -220,6 +220,12 @@ function resumir(linhas, args) {
 const compararTexto = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
+ * @param {string} texto
+ * @returns {string}
+ */
+const semAcento = (texto) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
  * @template T
  * @param {readonly T[]} valores
  * @returns {T[]}
@@ -371,17 +377,18 @@ const executores = {
 
   async buscar_pais(bruto, { cliente }) {
     const { texto } = /** @type {ArgsBuscarPais} */ (bruto);
+    // A busca do MDIC diferencia acento ("japao" não acha Japão): as duas tabelas vêm inteiras e o filtro é feito aqui.
     /** @type {[import('./tipos.js').RespostaListaMdic<ItemTabelaIdTextoMdic>, import('./tipos.js').RespostaListaMdic<ItemTabelaIdTextoMdic>]} */
     const [paises, blocos] = await Promise.all([
-      /** @type {Promise<import('./tipos.js').RespostaListaMdic<ItemTabelaIdTextoMdic>>} */ (cliente.obter(`/tables/countries?language=pt&search=${encodeURIComponent(texto)}`, { ttl: 7 * 24 * 3600 })),
+      /** @type {Promise<import('./tipos.js').RespostaListaMdic<ItemTabelaIdTextoMdic>>} */ (cliente.obter('/tables/countries?language=pt', { ttl: 7 * 24 * 3600 })),
       /** @type {Promise<import('./tipos.js').RespostaListaMdic<ItemTabelaIdTextoMdic>>} */ (cliente.obter('/tables/economic-blocks?language=pt', { ttl: 7 * 24 * 3600 })),
     ]);
-    const alvo = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    /** @param {string} t */
-    const casa = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(alvo);
+    const alvo = semAcento(texto);
+    /** @param {ItemTabelaIdTextoMdic} item */
+    const casa = (item) => semAcento(item.text).includes(alvo);
     return {
-      paises: paises.data.list.map((p) => ({ pais: p.id, nome: p.text })),
-      blocos: blocos.data.list.filter((b) => casa(b.text)).map((b) => ({ bloco: b.id, nome: b.text })),
+      paises: paises.data.list.filter(casa).map((p) => ({ pais: p.id, nome: p.text })),
+      blocos: blocos.data.list.filter(casa).map((b) => ({ bloco: b.id, nome: b.text })),
       fonte: `${FONTE}, tabelas de países e blocos`,
     };
   },
@@ -389,6 +396,10 @@ const executores = {
   async consultar_comercio(bruto, { cliente }) {
     const args = /** @type {ArgsConsultarComercio} */ (bruto);
     conferirPeriodo(args);
+    // Sem o detalhe por NCM, o MDIC responde 400 ("ncm é obrigatório para metricStatistic").
+    if (args.metricas?.includes('quantidade') && !args.detalhar_por?.includes('ncm')) {
+      throw new ErroEntrada('A métrica "quantidade" exige detalhar_por contendo "ncm". Inclua "ncm" em detalhar_por ou retire "quantidade" de metricas.');
+    }
     /** @type {TraducaoProcedencia[]} */
     const traducoes = [];
     /** @type {FiltroApiMdic[]} */

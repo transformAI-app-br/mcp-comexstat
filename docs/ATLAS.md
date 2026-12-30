@@ -26,9 +26,9 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 ### Mecanismos principais
 
 - **Traduções IBGE <-> Comex Stat**: A API do Comex Stat usa numeração própria em 13 das 27 UFs (BA, DF, ES, GO, MT, MS, MG, PR, RJ, RS, SC, SP, SE) e troca o prefixo de 2 dígitos nos municípios de GO (52<->53), MS (50<->52), SP (35<->34) e DF (53<->54). 5.568 municípios da tabela do Comex Stat; 3 municípios novos do IBGE (Aroeiras do Itaim/PI, Figueirão/MS, Boa Esperança do Norte/MT) não constam na tabela oficial. (`src/codigos.js:9` (`export const UF = {`), `src/codigos.js:42` (`const PREFIXO_IBGE_PARA_COMEX =`), `src/codigos.js:50` (`export function obterUf(`), `src/codigos.js:60` (`export function ufParaComex(`), `src/codigos.js:68` (`export function municipioIbgeParaComex(`), `src/codigos.js:79` (`export function municipioComexParaIbge(`), `README.md:95` (`três municípios do IBGE`)).
-- **Descoberta progressiva**: Consultas comerciais retornam por padrão (detalhe="resumo") os totais integrais, as 10 maiores categorias ordenadas em US$ FOB (ou na primeira métrica presente quando fob não é pedido) ou por args.limite, com série cronológica interna e o restante consolidado em "outros". Com detalhe="completo", retorna todas as categorias até o teto de 500 linhas e inclui como_refazer e especificacao na procedência; se houver truncamento acima de 500 linhas, as linhas cortadas também são contabilizadas em "outros" com aviso explícito, preservando linhas + outros === totais. Em buscar_produto, limita NCM e SH6 a 10 itens no resumo e 30 no completo. (`src/ferramentas.js:44` (`const MAX_LINHAS = 500`), `src/ferramentas.js:46` (`const LIMITE_RESUMO = 10`), `src/ferramentas.js:167` (`function resumir(`), `src/ferramentas.js:299` (`function procedencia(`), `src/ferramentas.js:343` (`async buscar_produto(`)).
-- **Cache e cópia de contingência de 30 dias**: Respostas da API do MDIC são gravadas em caches.default sob chave SHA-256 prefixada em v2 (com suporte a chaveCache canônica amarrada à edição do MDIC) com max-age de 30 dias (2.592.000 s) e cabeçalho X-Comexstat-Armazenada-Em (ISO UTC). Enquanto a idade for menor que o TTL de frescor (6 h consultas, 1 h datas de atualização, 24 h tabela de municípios, 7 dias demais tabelas), devolve do cache sem rede. Após o TTL, consulta o MDIC com timeout de 15 s quando existe cópia válida; em erro de rede, HTTP não-2xx ou timeout (exceto SyntaxError com resposta HTTP 2xx), devolve a cópia de até 30 dias e registra aviso em procedencia.observacoes. Datas ausentes ou corrompidas no cabeçalho são protegidas (Date.parse inválido resulta em idade Infinity e força reconsulta na fonte). Entradas gravadas antes do PR #4, sem X-Comexstat-Armazenada-Em (armazenadaEm === null), são servidas enquanto permanecerem no cache do Cloudflare; entradas com cabeçalho de data inválido são ignoradas como vencidas. (`src/comexstat.js:4` (`const RETENCAO =`), `src/comexstat.js:5` (`const TEMPO_LIMITE =`), `src/comexstat.js:6` (`const CABECALHO_DATA =`), `src/comexstat.js:7` (`const VERSAO_CACHE = 'v2'`), `src/comexstat.js:40` (`export function criarCliente(`), `src/ferramentas.js:516` (`aoUsarCopia:`)).
-- **Contrato de procedência**: consultar_comercio e consultar_municipios sempre devolvem procedencia com fonte, consulta ({ endpoint, corpo } exatos enviados ao MDIC), dados_atualizados_em, ultimo_mes_disponivel, consultado_em (UTC), observacoes e traducoes (omitido no resumo se vazio; sempre presente no completo junto com como_refazer e especificacao). Qualquer ferramenta que usar cópia vencida recebe aviso detalhado (caminho e data UTC da cópia) em procedencia.observacoes. (`src/ferramentas.js:299` (`function procedencia(`), `src/ferramentas.js:525` (`resultado.procedencia ??= {}`), `openapi.json:711` (`"Procedencia"`)).
+- **Descoberta progressiva**: Consultas comerciais retornam por padrão (detalhe="resumo") os totais integrais, as 10 maiores categorias ordenadas em US$ FOB (ou na primeira métrica presente quando fob não é pedido) ou por args.limite, com série cronológica interna e o restante consolidado em "outros". Com detalhe="completo", retorna todas as categorias até o teto de 500 linhas e inclui como_refazer e especificacao na procedência; se houver truncamento acima de 500 linhas, as linhas cortadas também são contabilizadas em "outros" com aviso explícito, preservando linhas + outros === totais. Em buscar_produto, limita NCM e SH6 a 10 itens no resumo e 30 no completo. (`src/ferramentas.js:44` (`const MAX_LINHAS = 500`), `src/ferramentas.js:46` (`const LIMITE_RESUMO = 10`), `src/ferramentas.js:167` (`function resumir(`), `src/ferramentas.js:305` (`function procedencia(`), `src/ferramentas.js:349` (`async buscar_produto(`)).
+- **Cache e cópia de contingência de 30 dias**: Respostas da API do MDIC são gravadas em caches.default sob chave SHA-256 prefixada em v2 (com suporte a chaveCache canônica amarrada à edição do MDIC) com max-age de 30 dias (2.592.000 s) e cabeçalho X-Comexstat-Armazenada-Em (ISO UTC). Enquanto a idade for menor que o TTL de frescor (6 h consultas, 1 h datas de atualização, 24 h tabela de municípios, 7 dias demais tabelas), devolve do cache sem rede. Após o TTL, consulta o MDIC com timeout de 15 s quando existe cópia válida; em erro de rede, HTTP não-2xx ou timeout (exceto SyntaxError com resposta HTTP 2xx), devolve a cópia de até 30 dias e registra aviso em procedencia.observacoes. Datas ausentes ou corrompidas no cabeçalho são protegidas (Date.parse inválido resulta em idade Infinity e força reconsulta na fonte). Entradas gravadas antes do PR #4, sem X-Comexstat-Armazenada-Em (armazenadaEm === null), são servidas enquanto permanecerem no cache do Cloudflare; entradas com cabeçalho de data inválido são ignoradas como vencidas. (`src/comexstat.js:4` (`const RETENCAO =`), `src/comexstat.js:5` (`const TEMPO_LIMITE =`), `src/comexstat.js:6` (`const CABECALHO_DATA =`), `src/comexstat.js:7` (`const VERSAO_CACHE = 'v2'`), `src/comexstat.js:40` (`export function criarCliente(`), `src/ferramentas.js:527` (`aoUsarCopia:`)).
+- **Contrato de procedência**: consultar_comercio e consultar_municipios sempre devolvem procedencia com fonte, consulta ({ endpoint, corpo } exatos enviados ao MDIC), dados_atualizados_em, ultimo_mes_disponivel, consultado_em (UTC), observacoes e traducoes (omitido no resumo se vazio; sempre presente no completo junto com como_refazer e especificacao). Qualquer ferramenta que usar cópia vencida recebe aviso detalhado (caminho e data UTC da cópia) em procedencia.observacoes. (`src/ferramentas.js:305` (`function procedencia(`), `src/ferramentas.js:536` (`resultado.procedencia ??= {}`), `openapi.json:711` (`"Procedencia"`)).
 
 ### Invariantes do Worker
 
@@ -36,13 +36,13 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 | --- | --- | --- |
 | INV-01 | Todas as 5 ferramentas são somente leitura, rejeitam propriedades fora do schema (additionalProperties: false com Object.hasOwn contra chaves de protótipo) e validam inteiros/números quanto a finitude e faixas minimum/maximum. | `src/validacao.js:21` (`esquema.additionalProperties === false`) |
 | INV-02 | Worker sem estado de sessão, sem banco de dados e sem segredos: toda requisição MCP POST é autossuficiente e GET não-HTML retorna HTTP 405. | `src/mcp.js:99` (`Este servidor MCP não abre stream; use POST.`) |
-| INV-03 | Códigos UF e município IBGE são sempre traduzidos antes do envio ao MDIC; códigos de município retornados são convertidos de volta para IBGE e traduções efetivas vão para procedencia.traducoes. | `src/ferramentas.js:319` (`function filtrosUf(`) |
-| INV-04 | Métricas frete, seguro e cif são recusadas antes de chamar o MDIC quando fluxo difere de importacao; intervalo com de > ate também é recusado localmente. | `src/ferramentas.js:79` (`const SO_IMPORTACAO =`) |
+| INV-03 | Códigos UF e município IBGE são sempre traduzidos antes do envio ao MDIC; códigos de município retornados são convertidos de volta para IBGE e traduções efetivas vão para procedencia.traducoes. | `src/ferramentas.js:325` (`function filtrosUf(`) |
+| INV-04 | Métricas frete, seguro e cif são recusadas antes de chamar o MDIC quando fluxo difere de importacao; intervalo com de > ate e, em consultar_comercio, quantidade sem ncm em detalhar_por também são recusados localmente. | `src/ferramentas.js:79` (`const SO_IMPORTACAO =`) |
 | INV-05 | Os totais numéricos (totais) sempre somam o conjunto inteiro retornado pela fonte, independentemente de detalhe ser resumo ou completo. | `src/ferramentas.js:197` (`totais: somar(linhas)`) |
-| INV-06 | A consulta exata feita ao MDIC (consulta.endpoint e consulta.corpo) acompanha todas as respostas comerciais nos modos resumo e completo. | `src/ferramentas.js:303` (`consulta: { endpoint:`) |
+| INV-06 | A consulta exata feita ao MDIC (consulta.endpoint e consulta.corpo) acompanha todas as respostas comerciais nos modos resumo e completo. | `src/ferramentas.js:309` (`consulta: { endpoint:`) |
 | INV-07 | Cópia de contingência só é entregue se tiver data válida e no máximo 30 dias (RETENCAO) e nunca mascara JSON corrompido em resposta HTTP 2xx (SyntaxError propaga erro). | `src/comexstat.js:79` (`if (resposta?.ok && erro instanceof SyntaxError) throw erro;`) |
 | INV-08 | GET /api/v1/comexstat/openapi.json responde sempre com Cache-Control: private, no-cache (card #1130). | `src/rest.js:40` (`'Cache-Control': 'private, no-cache'`) |
-| INV-09 | A lista de municípios (/tables/cities) não fica em variável global de módulo: passa pelo cliente com cache de 24 h para refletir cópia vencida em cada consulta. | `src/ferramentas.js:331` (`async function cidadesPorNome(`) |
+| INV-09 | A lista de municípios (/tables/cities) não fica em variável global de módulo: passa pelo cliente com cache de 24 h para refletir cópia vencida em cada consulta. | `src/ferramentas.js:337` (`async function cidadesPorNome(`) |
 | INV-10 | Base JS em src/ e scripts/ passa sob TypeScript estrito (strict, noImplicitAny, strictNullChecks, noUncheckedIndexedAccess, allowJs, checkJs, noEmit) via npm run typecheck sem alterar o runtime ESM do Worker. | `tsconfig.json:11` (`"strict": true`) |
 
 ### Observações factuais em HEAD
@@ -84,7 +84,7 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 #### `atualizacao` (GET `/api/v1/comexstat/atualizacao`)
 
 - **Título**: Última atualização
-- **Origem**: contrato `ferramentas.json:3` (`"name": "atualizacao"`) · executor `src/ferramentas.js:338` (`async atualizacao(`) · REST `src/rest.js:14` (`'GET /atualizacao'`)
+- **Origem**: contrato `ferramentas.json:3` (`"name": "atualizacao"`) · executor `src/ferramentas.js:344` (`async atualizacao(`) · REST `src/rest.js:14` (`'GET /atualizacao'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
 - **Chamadas MDIC**: GET /general/dates/updated?language=pt (TTL 1 h); GET /cities/dates/updated?language=pt (TTL 1 h)
 - **Parâmetros**: nenhum.
@@ -92,7 +92,7 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 #### `buscar_produto` (GET `/api/v1/comexstat/produtos`)
 
 - **Título**: Buscar produto (NCM e SH)
-- **Origem**: contrato `ferramentas.json:17` (`"name": "buscar_produto"`) · executor `src/ferramentas.js:343` (`async buscar_produto(`) · REST `src/rest.js:15` (`'GET /produtos'`)
+- **Origem**: contrato `ferramentas.json:17` (`"name": "buscar_produto"`) · executor `src/ferramentas.js:349` (`async buscar_produto(`) · REST `src/rest.js:15` (`'GET /produtos'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
 - **Chamadas MDIC**: GET /tables/ncm?language=pt&search=<texto>&page=1&perPage=30 (TTL 7 d); GET /tables/hs?language=pt&search=<texto>&page=1&perPage=30 (TTL 7 d)
 - **Parâmetros**:
@@ -102,16 +102,16 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 #### `buscar_pais` (GET `/api/v1/comexstat/paises`)
 
 - **Título**: Buscar país ou bloco econômico
-- **Origem**: contrato `ferramentas.json:49` (`"name": "buscar_pais"`) · executor `src/ferramentas.js:372` (`async buscar_pais(`) · REST `src/rest.js:16` (`'GET /paises'`)
+- **Origem**: contrato `ferramentas.json:49` (`"name": "buscar_pais"`) · executor `src/ferramentas.js:378` (`async buscar_pais(`) · REST `src/rest.js:16` (`'GET /paises'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
-- **Chamadas MDIC**: GET /tables/countries?language=pt&search=<texto> (TTL 7 d); GET /tables/economic-blocks?language=pt (TTL 7 d)
+- **Chamadas MDIC**: GET /tables/countries?language=pt (TTL 7 d); GET /tables/economic-blocks?language=pt (TTL 7 d)
 - **Parâmetros**:
   - `texto` (`string`, obrigatório, minLength=2, maxLength=60)
 
 #### `consultar_comercio` (POST `/api/v1/comexstat/comercio`)
 
 - **Título**: Consultar exportações ou importações
-- **Origem**: contrato `ferramentas.json:73` (`"name": "consultar_comercio"`) · executor `src/ferramentas.js:389` (`async consultar_comercio(`) · REST `src/rest.js:17` (`'POST /comercio'`)
+- **Origem**: contrato `ferramentas.json:73` (`"name": "consultar_comercio"`) · executor `src/ferramentas.js:396` (`async consultar_comercio(`) · REST `src/rest.js:17` (`'POST /comercio'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
 - **Chamadas MDIC**: POST /general?language=pt (TTL 6 h); GET /general/dates/updated?language=pt (TTL 1 h)
 - **Parâmetros**:
@@ -135,7 +135,7 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 #### `consultar_municipios` (POST `/api/v1/comexstat/municipios`)
 
 - **Título**: Consultar por município
-- **Origem**: contrato `ferramentas.json:232` (`"name": "consultar_municipios"`) · executor `src/ferramentas.js:435` (`async consultar_municipios(`) · REST `src/rest.js:18` (`'POST /municipios'`)
+- **Origem**: contrato `ferramentas.json:232` (`"name": "consultar_municipios"`) · executor `src/ferramentas.js:446` (`async consultar_municipios(`) · REST `src/rest.js:18` (`'POST /municipios'`)
 - **Flags**: somente leitura (`readOnlyHint: true`), mundo aberto (`openWorldHint: true`), `additionalProperties: false`
 - **Chamadas MDIC**: POST /cities?language=pt (TTL 6 h); GET /cities/dates/updated?language=pt (TTL 1 h); GET /tables/cities?language=pt&page=1&perPage=10000 (TTL 24 h, somente se detalhar_por inclui municipio)
 - **Parâmetros**:
@@ -175,15 +175,15 @@ Cloudflare Worker ESM sem banco de dados nem segredos que expõe as estatística
 
 | Método | Destino | TTL | Cópia | Origem | Finalidade |
 | --- | --- | ---: | ---: | --- | --- |
-| GET | `https://api-comexstat.mdic.gov.br/general/dates/updated?language=pt` | 1 h | 30 d | `src/ferramentas.js:281` (`async function atualizacaoDe(`) | Obtém data da última atualização e último mês fechado dos dados gerais (usado em atualizacao e consultar_comercio). |
-| GET | `https://api-comexstat.mdic.gov.br/cities/dates/updated?language=pt` | 1 h | 30 d | `src/ferramentas.js:339` (`atualizacaoDe(cliente, 'cities')`) | Obtém data da última atualização e último mês fechado dos dados por município (usado em atualizacao e consultar_municipios). |
-| GET | `https://api-comexstat.mdic.gov.br/tables/ncm?language=pt&search=<q>&page=1&perPage=30` | 7 d | 30 d | `src/ferramentas.js:350` (`/tables/ncm?language=pt&search=`) | Pesquisa códigos NCM de 8 dígitos por descrição em buscar_produto. |
-| GET | `https://api-comexstat.mdic.gov.br/tables/hs?language=pt&search=<q>&page=1&perPage=30` | 7 d | 30 d | `src/ferramentas.js:351` (`/tables/hs?language=pt&search=`) | Pesquisa códigos SH6 (e deriva mapas SH4 e SH2) por descrição em buscar_produto. |
-| GET | `https://api-comexstat.mdic.gov.br/tables/countries?language=pt&search=<q>` | 7 d | 30 d | `src/ferramentas.js:376` (`/tables/countries?language=pt&search=`) | Pesquisa códigos de países pelo nome em buscar_pais. |
-| GET | `https://api-comexstat.mdic.gov.br/tables/economic-blocks?language=pt` | 7 d | 30 d | `src/ferramentas.js:377` (`/tables/economic-blocks?language=pt`) | Obtém tabela completa de blocos econômicos e filtra localmente sem acentos em buscar_pais. |
-| GET | `https://api-comexstat.mdic.gov.br/tables/cities?language=pt&page=1&perPage=10000` | 1 d | 30 d | `src/ferramentas.js:332` (`/tables/cities?language=pt&page=1&perPage=10000`) | Mapeia texto "Município - UF" para código IBGE de 7 dígitos quando consultar_municipios detalha por municipio. |
-| POST | `https://api-comexstat.mdic.gov.br/general?language=pt` | 6 h | 30 d | `src/ferramentas.js:421` (`const caminho = '/general?language=pt';`) | Consulta dados gerais de exportação ou importação desde 1997 em consultar_comercio. |
-| POST | `https://api-comexstat.mdic.gov.br/cities?language=pt` | 6 h | 30 d | `src/ferramentas.js:470` (`const caminho = '/cities?language=pt';`) | Consulta dados municipais de exportação ou importação desde 1997 em consultar_municipios. |
+| GET | `https://api-comexstat.mdic.gov.br/general/dates/updated?language=pt` | 1 h | 30 d | `src/ferramentas.js:287` (`async function atualizacaoDe(`) | Obtém data da última atualização e último mês fechado dos dados gerais (usado em atualizacao e consultar_comercio). |
+| GET | `https://api-comexstat.mdic.gov.br/cities/dates/updated?language=pt` | 1 h | 30 d | `src/ferramentas.js:345` (`atualizacaoDe(cliente, 'cities')`) | Obtém data da última atualização e último mês fechado dos dados por município (usado em atualizacao e consultar_municipios). |
+| GET | `https://api-comexstat.mdic.gov.br/tables/ncm?language=pt&search=<q>&page=1&perPage=30` | 7 d | 30 d | `src/ferramentas.js:356` (`/tables/ncm?language=pt&search=`) | Pesquisa códigos NCM de 8 dígitos por descrição em buscar_produto. |
+| GET | `https://api-comexstat.mdic.gov.br/tables/hs?language=pt&search=<q>&page=1&perPage=30` | 7 d | 30 d | `src/ferramentas.js:357` (`/tables/hs?language=pt&search=`) | Pesquisa códigos SH6 (e deriva mapas SH4 e SH2) por descrição em buscar_produto. |
+| GET | `https://api-comexstat.mdic.gov.br/tables/countries?language=pt` | 7 d | 30 d | `src/ferramentas.js:383` (`/tables/countries?language=pt`) | Obtém tabela completa de países e filtra localmente sem acentos em buscar_pais. |
+| GET | `https://api-comexstat.mdic.gov.br/tables/economic-blocks?language=pt` | 7 d | 30 d | `src/ferramentas.js:384` (`/tables/economic-blocks?language=pt`) | Obtém tabela completa de blocos econômicos e filtra localmente sem acentos em buscar_pais. |
+| GET | `https://api-comexstat.mdic.gov.br/tables/cities?language=pt&page=1&perPage=10000` | 1 d | 30 d | `src/ferramentas.js:338` (`/tables/cities?language=pt&page=1&perPage=10000`) | Mapeia texto "Município - UF" para código IBGE de 7 dígitos quando consultar_municipios detalha por municipio. |
+| POST | `https://api-comexstat.mdic.gov.br/general?language=pt` | 6 h | 30 d | `src/ferramentas.js:432` (`const caminho = '/general?language=pt';`) | Consulta dados gerais de exportação ou importação desde 1997 em consultar_comercio. |
+| POST | `https://api-comexstat.mdic.gov.br/cities?language=pt` | 6 h | 30 d | `src/ferramentas.js:481` (`const caminho = '/cities?language=pt';`) | Consulta dados municipais de exportação ou importação desde 1997 em consultar_municipios. |
 
 ### Scripts npm e dependências
 
@@ -298,13 +298,13 @@ Contagens medidas diretamente nos arquivos consolidados em LF.
 - **Símbolos verificados**: `src/comexstat.js:2` (`export const API =`), `src/comexstat.js:3` (`const AGENTE =`), `src/comexstat.js:4` (`const RETENCAO =`), `src/comexstat.js:5` (`const TEMPO_LIMITE =`), `src/comexstat.js:6` (`const CABECALHO_DATA =`), `src/comexstat.js:7` (`const VERSAO_CACHE = 'v2'`), `src/comexstat.js:13` (`export class ErroFonte`), `src/comexstat.js:19` (`async function sha256(`), `src/comexstat.js:28` (`function descreverErro(`), `src/comexstat.js:40` (`export function criarCliente(`)
 
 ### `src/ferramentas.js`
-- **Métricas**: 534 linhas LF · 23117 bytes LF · 23040 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
+- **Métricas**: 545 linhas LF · 23629 bytes LF · 23545 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
 - **Entradas**: Nome da ferramenta, argumentos brutos e contexto { cliente }; definições de ferramentas.json
 - **Saídas**: Reexportação de definicoes e função executar() retornando { resultado } ou { erro, tipo }
 - **Dependências (imports)**: `../ferramentas.json`, `./comexstat.js`, `./codigos.js`, `./validacao.js`
-- **O que faz**: Valida argumentos contra o JSON Schema, traduz filtros de UF/município/métricas/detalhamento para o formato da API do MDIC (deduplicando e canonizando ordem na chave de cache via chaveConsulta), consulta a edição (/dates/updated) antes dos dados para amarrar cache e procedência à mesma edição do MDIC, normaliza campos/números, aplica descoberta progressiva (resumo com top N categorias em US$ FOB ou primeira métrica presente + outros, contabilizando também linhas cortadas acima de 500 sem perda silenciosa) e anexa procedência completa com consultado_em no instante real da coleta, traduções e avisos de cópia vencida.
-- **Por quê**: Comentários src/ferramentas.js:1,45,160-161,286,495, commits e36ec9d (interface com procedência), abde50c / PR #1 (descoberta progressiva), bf48eab / PR #4 (remoção de mapaCidades em memória e aviso de cópia vencida), bdbed9f / PR #6 / card #1971 (cache amarrado à edição do MDIC e consultado_em real), 609f9d1 / PR #8 (ordenação sem fob e contabilização de linhas truncadas em outros) e entrega consolidada #2027 (Object.hasOwn e tipagem estrita).
-- **Símbolos verificados**: `src/ferramentas.js:44` (`const MAX_LINHAS = 500`), `src/ferramentas.js:46` (`const LIMITE_RESUMO = 10`), `src/ferramentas.js:111` (`function normalizarLinha(`), `src/ferramentas.js:125` (`function somar(`), `src/ferramentas.js:149` (`function campoOrdenacao(`), `src/ferramentas.js:167` (`function resumir(`), `src/ferramentas.js:239` (`function chaveConsulta(`), `src/ferramentas.js:257` (`function conferirPeriodo(`), `src/ferramentas.js:266` (`function metricasDe(`), `src/ferramentas.js:281` (`async function atualizacaoDe(`), `src/ferramentas.js:299` (`function procedencia(`), `src/ferramentas.js:319` (`function filtrosUf(`), `src/ferramentas.js:331` (`async function cidadesPorNome(`), `src/ferramentas.js:337` (`const executores = {`), `src/ferramentas.js:502` (`export async function executar(`)
+- **O que faz**: Valida argumentos contra o JSON Schema, recusa quantidade sem ncm em detalhar_por, filtra países e blocos sem exigir acento, traduz filtros de UF/município/métricas/detalhamento para o formato da API do MDIC (deduplicando e canonizando ordem na chave de cache via chaveConsulta), consulta a edição (/dates/updated) antes dos dados para amarrar cache e procedência à mesma edição do MDIC, normaliza campos/números, aplica descoberta progressiva (resumo com top N categorias em US$ FOB ou primeira métrica presente + outros, contabilizando também linhas cortadas acima de 500 sem perda silenciosa) e anexa procedência completa com consultado_em no instante real da coleta, traduções e avisos de cópia vencida.
+- **Por quê**: Comentários src/ferramentas.js:1,45,160-161,292,380,399,506, commits e36ec9d (interface com procedência), abde50c / PR #1 (descoberta progressiva), bf48eab / PR #4 (remoção de mapaCidades em memória e aviso de cópia vencida), bdbed9f / PR #6 / card #1971 (cache amarrado à edição do MDIC e consultado_em real), 609f9d1 / PR #8 (ordenação sem fob e contabilização de linhas truncadas em outros), entrega consolidada #2027 (Object.hasOwn e tipagem estrita) e card #2134 (país sem acento e exigência de ncm para quantidade).
+- **Símbolos verificados**: `src/ferramentas.js:44` (`const MAX_LINHAS = 500`), `src/ferramentas.js:46` (`const LIMITE_RESUMO = 10`), `src/ferramentas.js:111` (`function normalizarLinha(`), `src/ferramentas.js:125` (`function somar(`), `src/ferramentas.js:149` (`function campoOrdenacao(`), `src/ferramentas.js:167` (`function resumir(`), `src/ferramentas.js:245` (`function chaveConsulta(`), `src/ferramentas.js:263` (`function conferirPeriodo(`), `src/ferramentas.js:272` (`function metricasDe(`), `src/ferramentas.js:287` (`async function atualizacaoDe(`), `src/ferramentas.js:305` (`function procedencia(`), `src/ferramentas.js:325` (`function filtrosUf(`), `src/ferramentas.js:337` (`async function cidadesPorNome(`), `src/ferramentas.js:343` (`const executores = {`), `src/ferramentas.js:513` (`export async function executar(`)
 
 ### `src/index.js`
 - **Métricas**: 28 linhas LF · 1171 bytes LF · 1170 caracteres UTF-8 · categoria `codigo` · auditoria: incluído
@@ -361,12 +361,12 @@ Contagens medidas diretamente nos arquivos consolidados em LF.
 - **Símbolos verificados**: `test/ao-vivo.test.js:8` (`async function chamar(`), `test/ao-vivo.test.js:18` (`test('atualização'`), `test/ao-vivo.test.js:48` (`test('município de SP pelo código IBGE`)
 
 ### `test/unidade.test.js`
-- **Métricas**: 689 linhas LF · 35868 bytes LF · 35743 caracteres UTF-8 · categoria `teste` · auditoria: incluído
+- **Métricas**: 749 linhas LF · 39237 bytes LF · 39098 caracteres UTF-8 · categoria `teste` · auditoria: incluído
 - **Entradas**: Worker com clienteFalso e ambienteCache (mocks de Date.now, fetch e Cache em memória)
-- **Saídas**: 27 testes determinísticos sem rede executados via npm test
+- **Saídas**: 29 testes determinísticos sem rede executados via npm test
 - **Dependências (imports)**: `node:test`, `node:assert/strict`, `../src/index.js`, `../src/comexstat.js`, `../src/codigos.js`, `../src/validacao.js`
-- **O que faz**: Cobre cache fresco de 6 h, compatibilidade com entradas antigas sem cabeçalho, renovação de cópia vencida, contingência em 503/erro de rede/timeout de 15 s, limite exato de 30 dias, tabela de municípios vencida, procedência em REST /atualizacao, tradução de códigos IBGE, negociação MCP, consultar_comercio, descoberta progressiva (ordenação sem fob e truncamento acima de 500 linhas sem perda silenciosa), consultar_municipios, validação de erros/inteiros/números/finitude e bloqueio de chaves de protótipo sem chamar fonte, HTTP/CORS, REST/OpenAPI com Cache-Control privado e tratamento de SyntaxError 2xx como 502 JSON+CORS, virada de edição do MDIC, preservação de consultado_em, canonização de chave de cache, User-Agent 0.2.0 e rejeição de cabeçalho de data corrompido no cache.
-- **Por quê**: Comentário test/unidade.test.js:1, commits e36ec9d (7 testes iniciais), abde50c / PR #1 (+1 teste de descoberta progressiva), bf48eab / PR #4 (+9 testes de cache/cópia em queda), fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache), bdbed9f / PR #6 / card #1971 (+4 testes de edição/consultado_em/chave), 609f9d1 / PR #8 (+4 testes C-01..C-04) e entrega consolidada #2027 (+2 testes de validação numérica/protótipo, User-Agent 0.2.0 e data corrompida no cache).
+- **O que faz**: Cobre cache fresco de 6 h, compatibilidade com entradas antigas sem cabeçalho, renovação de cópia vencida, contingência em 503/erro de rede/timeout de 15 s, limite exato de 30 dias, tabela de municípios vencida, procedência em REST /atualizacao, tradução de códigos IBGE, negociação MCP, consultar_comercio, descoberta progressiva (ordenação sem fob e truncamento acima de 500 linhas sem perda silenciosa), consultar_municipios, validação de erros/inteiros/números/finitude e bloqueio de chaves de protótipo sem chamar fonte, HTTP/CORS, REST/OpenAPI com Cache-Control privado e tratamento de SyntaxError 2xx como 502 JSON+CORS, virada de edição do MDIC, preservação de consultado_em, canonização de chave de cache, User-Agent 0.2.0, rejeição de cabeçalho de data corrompido no cache, busca de país sem acento e recusa de quantidade sem ncm.
+- **Por quê**: Comentário test/unidade.test.js:1, commits e36ec9d (7 testes iniciais), abde50c / PR #1 (+1 teste de descoberta progressiva), bf48eab / PR #4 (+9 testes de cache/cópia em queda), fb18efa / PR #5 / card #1130 (Cache-Control private, no-cache), bdbed9f / PR #6 / card #1971 (+4 testes de edição/consultado_em/chave), 609f9d1 / PR #8 (+4 testes C-01..C-04), entrega consolidada #2027 (+2 testes de validação numérica/protótipo, User-Agent 0.2.0 e data corrompida no cache) e card #2134 (+2 testes de país sem acento e quantidade sem ncm).
 - **Símbolos verificados**: `test/unidade.test.js:9` (`function clienteFalso(`), `test/unidade.test.js:30` (`async function rpc(`), `test/unidade.test.js:43` (`function ambienteCache(`), `test/unidade.test.js:55` (`async function chamarFerramenta(`), `test/unidade.test.js:324` (`test('REST: mesma ferramenta, OpenAPI servido`), `test/unidade.test.js:652` (`test('validação: number e integer`), `test/unidade.test.js:673` (`test('cliente Comex Stat: envia User-Agent 0.2.0`)
 
 ### `tsconfig.json`
@@ -430,10 +430,10 @@ Identificadores em `origin/main`: **3 cards do Kanban** (#1130, #1727, #1971), *
 
 | Conjunto | Arquivos | Linhas LF | Bytes LF | Caracteres UTF-8 |
 | --- | ---: | ---: | ---: | ---: |
-| Total versionado consolidado (exceto `docs/ATLAS.{json,md}`) | 21 | 4082 | 167573 | 166760 |
-| Incluídos na auditoria textual | 19 | 3453 | 142353 | 141540 |
-| — Incluídos sem testes | 17 | 2710 | 103465 | 102796 |
-| — Incluídos somente testes | 2 | 743 | 38888 | 38744 |
+| Total versionado consolidado (exceto `docs/ATLAS.{json,md}`) | 21 | 4153 | 171454 | 170620 |
+| Incluídos na auditoria textual | 19 | 3524 | 146234 | 145400 |
+| — Incluídos sem testes | 17 | 2721 | 103977 | 103301 |
+| — Incluídos somente testes | 2 | 803 | 42257 | 42099 |
 | Excluídos da auditoria textual | 2 | 629 | 25220 | 25220 |
 
 ### Arquivos excluídos
