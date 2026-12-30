@@ -1,11 +1,16 @@
 // Servidor MCP sem estado sobre Streamable HTTP: cada POST traz uma mensagem JSON-RPC e recebe a resposta em JSON.
 // Não há sessão nem stream do servidor; por isso GET responde 405, como a especificação permite.
 import { definicoes, executar } from './ferramentas.js';
+import { emTexto } from './texto.js';
 
 /** @typedef {import('./tipos.js').ContextoWorker} ContextoWorker */
 /** @typedef {string | number | null} IdJsonRpc */
 
 export const VERSOES = /** @type {const} */ (['2025-11-25', '2025-06-18', '2025-03-26']);
+// Versões que conhecem structuredContent e outputSchema. O cliente as declara no cabeçalho MCP-Protocol-Version,
+// obrigatório a partir de 2025-06-18; sem o cabeçalho, a especificação manda presumir 2025-03-26.
+/** @type {ReadonlySet<string>} */
+const COM_SAIDA_ESTRUTURADA = new Set(['2025-11-25', '2025-06-18']);
 const SERVIDOR = {
   name: 'transformai-comexstat',
   title: 'comexstat @ transformAI.app.br',
@@ -16,7 +21,8 @@ const INSTRUCOES =
   'Estatísticas oficiais de comércio exterior do Brasil, do Comex Stat (MDIC), desde 1997. ' +
   'Use buscar_produto e buscar_pais para achar os códigos antes de consultar. UF vai por sigla e município pelo código IBGE. ' +
   'Valores em US$ FOB. Ao citar um número, cite também a procedência retornada (fonte, data de atualização e consulta). ' +
-  'As consultas vêm resumidas por padrão (totais, maiores categorias e o restante em "outros"); peça detalhe "completo" só quando o usuário quiser a lista inteira.';
+  'As consultas vêm resumidas por padrão (totais, maiores categorias e o restante em "outros"); peça detalhe "completo" só quando o usuário quiser a lista inteira. ' +
+  'Em série mensal ou de vários anos, peça formato "series": cada categoria vem uma vez, com seus períodos em ordem. Acima de 500 linhas a resposta vem em páginas: siga "paginacao".';
 
 /** @type {Record<string, string>} */
 export const CORS = {
@@ -61,9 +67,10 @@ const erroRpc = (id, code, message) => json({ jsonrpc: '2.0', id: id ?? null, er
 /**
  * @param {{ id: unknown, method: string, params?: unknown }} msg
  * @param {ContextoWorker} contexto
+ * @param {string} versao  versão do protocolo declarada pelo cliente nesta requisição ('' se não declarou)
  * @returns {Promise<Record<string, unknown>>}
  */
-async function responder(msg, contexto) {
+async function responder(msg, contexto, versao) {
   const { method } = msg;
   const params = typeof msg.params === 'object' && msg.params !== null ? /** @type {Record<string, unknown>} */ (msg.params) : undefined;
   switch (method) {
@@ -77,9 +84,13 @@ async function responder(msg, contexto) {
     case 'tools/list':
       return { tools: definicoes };
     case 'tools/call': {
-      const { resultado, erro } = await executar(params?.name, params?.arguments, contexto);
+      const { resultado, emTexto: dadosDoTexto, erro } = await executar(params?.name, params?.arguments, contexto);
       if (erro !== undefined) return { content: [{ type: 'text', text: erro }], isError: true };
-      return { content: [{ type: 'text', text: JSON.stringify(resultado) }], structuredContent: resultado };
+      // Quem declarou uma versão que conhece structuredContent recebe o JSON completo uma vez só, ali; em content vão
+      // os mesmos dados em texto curto, que se basta para o cliente que só lê content. Sem versão declarada ou em
+      // 2025-03-26, content é o único campo garantido e segue com o JSON completo, como sempre foi.
+      const texto = COM_SAIDA_ESTRUTURADA.has(versao) ? emTexto(dadosDoTexto) : JSON.stringify(resultado);
+      return { content: [{ type: 'text', text: texto }], structuredContent: resultado };
     }
     default:
       throw new ErroRpc(-32601, `Método não suportado: ${method}`);
@@ -117,7 +128,8 @@ export async function tratarMcp(req, contexto) {
   if (msg.id === undefined) return new Response(null, { status: 202, headers: CORS }); // notificação
 
   try {
-    return json({ jsonrpc: '2.0', id: msg.id, result: await responder({ id: msg.id, method: msg.method, params: msg.params }, contexto) });
+    const versao = req.headers.get('MCP-Protocol-Version') ?? '';
+    return json({ jsonrpc: '2.0', id: msg.id, result: await responder({ id: msg.id, method: msg.method, params: msg.params }, contexto, versao) });
   } catch (erro) {
     if (erro instanceof ErroRpc) return erroRpc(msg.id, erro.code, erro.message);
     console.error('erro no MCP', msg.method, String(erro));

@@ -26,6 +26,8 @@ import { validar } from './validacao.js';
 /** @typedef {import('./tipos.js').LinhaNormalizada} LinhaNormalizada */
 /** @typedef {import('./tipos.js').TotaisNumericos} TotaisNumericos */
 /** @typedef {import('./tipos.js').ResultadoResumo} ResultadoResumo */
+/** @typedef {import('./tipos.js').SerieCategoria} SerieCategoria */
+/** @typedef {import('./tipos.js').SaidaExecutor} SaidaExecutor */
 /** @typedef {import('./tipos.js').ResultadoComProcedencia} ResultadoComProcedencia */
 /** @typedef {import('./tipos.js').ResultadoExecucao} ResultadoExecucao */
 /** @typedef {import('./tipos.js').RespostaDatasMdic} RespostaDatasMdic */
@@ -159,26 +161,39 @@ function campoOrdenacao(linhas, args) {
     ?? 'fob_usd';
 }
 
+/**
+ * Separa uma linha em duas partes: o ponto da série (ano, mês e métricas) ou os dados da categoria (o restante).
+ * @param {LinhaNormalizada} linha
+ * @param {boolean} doPonto
+ * @returns {LinhaNormalizada}
+ */
+function parteDaLinha(linha, doPonto) {
+  return Object.fromEntries(Object.entries(linha).filter(([k]) => (TEMPO.has(k) || NUMERICOS.has(k)) === doPonto));
+}
+
 // Categoria = tudo o que não é tempo nem métrica (país, produto, município...). As categorias vêm da maior para
 // a menor em US$ FOB (ou na primeira métrica presente) no período; dentro de cada uma, as linhas em ordem cronológica.
+// Acima de MAX_LINHAS, essa mesma sequência é cortada em páginas. Página e formato são só apresentação: não mudam a
+// consulta à fonte nem os números, e em toda página as linhas mostradas mais "outros" fecham com "totais".
 /**
  * @param {readonly LinhaNormalizada[]} linhas
  * @param {ArgsConsultaBase} args
- * @returns {ResultadoResumo}
+ * @returns {{ saida: ResultadoResumo, series: SerieCategoria[] }}  series: a página em séries, qualquer que seja o formato pedido
  */
 function resumir(linhas, args) {
   const campoOrdem = campoOrdenacao(linhas, args);
   const rotulo = ROTULO_METRICA[campoOrdem];
-  /** @type {Map<string, { valor: number, linhas: LinhaNormalizada[] }>} */
+  /** @type {Map<string, { chave: string, valor: number, linhas: LinhaNormalizada[] }>} */
   const categorias = new Map();
   for (const l of linhas) {
     const chave = chaveCategoria(l);
-    const c = categorias.get(chave) ?? { valor: 0, linhas: [] };
+    const c = categorias.get(chave) ?? { chave, valor: 0, linhas: [] };
     c.valor += l[campoOrdem] ?? 0;
     c.linhas.push(l);
     categorias.set(chave, c);
   }
-  const ordem = [...categorias.values()].sort((a, b) => b.valor - a.valor);
+  // Empate no valor se resolve pela chave: a ordem, e com ela as páginas, não depende de como a fonte devolve as linhas.
+  const ordem = [...categorias.values()].sort((a, b) => b.valor - a.valor || compararTexto(a.chave, b.chave));
   /**
    * @param {LinhaNormalizada} a
    * @param {LinhaNormalizada} b
@@ -186,32 +201,79 @@ function resumir(linhas, args) {
    */
   const cronologica = (a, b) => String(a.ano ?? '').localeCompare(String(b.ano ?? '')) || Number(a.mes ?? 0) - Number(b.mes ?? 0);
   const n = completo(args) ? ordem.length : (args.limite ?? LIMITE_RESUMO);
-  const mostradas = ordem.slice(0, n).flatMap((c) => c.linhas.sort(cronologica));
-  const exibidas = mostradas.slice(0, MAX_LINHAS);
-  const cortadas = mostradas.slice(MAX_LINHAS);
+  const escolhidas = ordem.slice(0, n);
   const resto = ordem.slice(n);
-  const omitidas = [...cortadas, ...resto.flatMap((c) => c.linhas)];
-  const truncado = cortadas.length > 0;
+  const paginaveis = escolhidas.reduce((s, c) => s + c.linhas.length, 0);
+  const paginas = Math.max(1, Math.ceil(paginaveis / MAX_LINHAS));
+  const pagina = args.pagina ?? 1;
+  if (pagina > paginas) throw new ErroEntrada(`A página ${pagina} não existe: esta consulta tem ${paginas} ${paginas === 1 ? 'página' : 'páginas'}.`);
+  const inicio = (pagina - 1) * MAX_LINHAS;
+
+  /** @type {LinhaNormalizada[]} */
+  const exibidas = [];
+  /** @type {LinhaNormalizada[]} */
+  const omitidas = [];
+  /** @type {SerieCategoria[]} */
+  const series = [];
+  let categoriasOmitidas = resto.length;
+  let posicao = 0;
+  for (const c of escolhidas) {
+    c.linhas.sort(cronologica);
+    const total = c.linhas.length;
+    const de = Math.min(Math.max(inicio - posicao, 0), total);
+    const ate = Math.min(Math.max(inicio + MAX_LINHAS - posicao, 0), total);
+    posicao += total;
+    const naPagina = c.linhas.slice(de, ate);
+    const [primeira] = naPagina;
+    if (primeira) {
+      for (const l of naPagina) exibidas.push(l);
+      series.push({
+        categoria: parteDaLinha(primeira, false),
+        totais: somar(c.linhas),
+        pontos: naPagina.map((l) => parteDaLinha(l, true)),
+        ...(naPagina.length < total ? { parcial: true } : {}),
+      });
+    }
+    if (naPagina.length < total) {
+      categoriasOmitidas += 1;
+      c.linhas.forEach((l, i) => { if (i < de || i >= ate) omitidas.push(l); });
+    }
+  }
+  for (const c of resto) {
+    for (const l of c.linhas) omitidas.push(l);
+  }
+
+  const truncado = paginas > 1;
   /** @type {ResultadoResumo} */
   const saida = {
     total_linhas: linhas.length,
     categorias: ordem.length,
     totais: somar(linhas),
-    linhas: exibidas,
+    ...(args.formato === 'series' ? { series } : { linhas: exibidas }),
     truncado,
   };
   if (omitidas.length) {
-    const categoriasOmitidas = new Set(omitidas.map(chaveCategoria)).size;
     saida.outros = { categorias: categoriasOmitidas, linhas: omitidas.length, ...somar(omitidas) };
+    const seguinte = pagina < paginas ? ` Para a seguinte, repita a consulta com pagina ${pagina + 1}.` : '';
     if (truncado && resto.length) {
-      saida.aviso = `Resumo: as ${n} maiores categorias em ${rotulo}, limitadas às primeiras ${MAX_LINHAS} linhas; as ${omitidas.length} linhas restantes (incluindo ${resto.length} categorias fora do resumo) estão somadas em "outros". Filtre o período ou os códigos para ver todas.`;
+      saida.aviso = `Resumo: as ${n} maiores categorias em ${rotulo}, em páginas de ${MAX_LINHAS} linhas. Esta é a página ${pagina} de ${paginas}; as ${omitidas.length} linhas fora dela (incluindo ${resto.length} categorias fora do resumo) estão somadas em "outros".${seguinte}`;
     } else if (truncado) {
-      saida.aviso = `Resultado truncado em ${MAX_LINHAS} linhas; as outras ${omitidas.length} linhas estão somadas em "outros". Filtre o período ou os códigos para ver todas.`;
+      saida.aviso = `Resultado em páginas de ${MAX_LINHAS} linhas. Esta é a página ${pagina} de ${paginas}; as ${omitidas.length} linhas fora dela estão somadas em "outros".${seguinte}`;
     } else {
       saida.aviso = `Resumo: as ${n} maiores categorias em ${rotulo}; as outras ${resto.length} estão somadas em "outros". Para todas, peça detalhe "completo".`;
     }
   }
-  return saida;
+  if (truncado) {
+    saida.paginacao = {
+      pagina,
+      paginas,
+      linhas_por_pagina: MAX_LINHAS,
+      linhas_nesta_pagina: exibidas.length,
+      linhas_paginadas: paginaveis,
+      ...(pagina < paginas ? { proxima_pagina: pagina + 1 } : {}),
+    };
+  }
+  return { saida, series };
 }
 
 /**
@@ -248,10 +310,10 @@ function avisoUnidades(saida, linhas, ncm) {
  * @param {ArgsConsultaBase} args
  * @param {AtualizacaoBase} atualizacao
  * @param {readonly string[]} [ncm]
- * @returns {ResultadoResumo}
+ * @returns {{ saida: ResultadoResumo, series: SerieCategoria[] }}
  */
 function resumirComAvisos(linhas, args, atualizacao, ncm = []) {
-  const saida = resumir(linhas, args);
+  const { saida, series } = resumir(linhas, args);
   const futuro = args.de > atualizacao.ultimo_mes;
   const avisos = [
     avisoPeriodo(args, atualizacao.ultimo_mes),
@@ -260,7 +322,24 @@ function resumirComAvisos(linhas, args, atualizacao, ncm = []) {
     saida.aviso,
   ].filter(Boolean);
   if (avisos.length) saida.aviso = avisos.join(' ');
-  return saida;
+  return { saida, series };
+}
+
+// O que vai em texto no campo content do MCP: a página sempre em séries (cada categoria uma vez só), qualquer que
+// seja o formato pedido, e a consulta exata em uma linha, pronta para ser refeita.
+/**
+ * @param {ResultadoComProcedencia} resultado
+ * @param {SerieCategoria[]} series
+ * @returns {Record<string, unknown>}
+ */
+function consultaEmTexto(resultado, series) {
+  const { linhas: _linhas, series: _series, procedencia, ...cabeca } = resultado;
+  const consulta = procedencia?.consulta;
+  return {
+    ...cabeca,
+    series,
+    procedencia: { ...procedencia, ...(consulta ? { consulta: { endpoint: consulta.endpoint, corpo: JSON.stringify(consulta.corpo) } } : {}) },
+  };
 }
 
 /**
@@ -384,11 +463,11 @@ async function cidadesPorNome(cliente) {
   return new Map(r.data.map((c) => [c.text, municipioComexParaIbge(c.id)]));
 }
 
-/** @type {Record<NomeFerramenta, (args: unknown, contexto: ContextoWorker) => Promise<ResultadoComProcedencia>>} */
+/** @type {Record<NomeFerramenta, (args: unknown, contexto: ContextoWorker) => Promise<SaidaExecutor>>} */
 const executores = {
   async atualizacao(_args, { cliente }) {
     const [geral, municipios] = await Promise.all([atualizacaoDe(cliente, 'general'), atualizacaoDe(cliente, 'cities')]);
-    return { dados_gerais: geral, dados_por_municipio: municipios, fonte: FONTE, documentacao: DOCUMENTACAO };
+    return { resultado: { dados_gerais: geral, dados_por_municipio: municipios, fonte: FONTE, documentacao: DOCUMENTACAO } };
   },
 
   async buscar_produto(bruto, { cliente }) {
@@ -412,14 +491,14 @@ const executores = {
     // A lista nunca passa de uma página; o total vem em count. Sem ele, uma página cheia pode ter sido cortada.
     const cortado = [ncm.data, sh.data].some(({ list, count }) => list.length > limite || (count === undefined ? list.length >= LIMITE_BUSCA : count > limite));
     const saidaDoCorte = completo(args) ? 'É o máximo desta busca e pode haver mais: refine o texto.' : 'Refine o texto ou peça detalhe "completo".';
-    return {
+    return { resultado: {
       ncm: ncm.data.list.slice(0, limite).map((l) => ({ ncm: l.coNcm, descricao: l.noNCM, unidade: l.unit })),
       sh6: sh.data.list.slice(0, limite).map((l) => ({ sh6: l.subHeadingCode, descricao: l.subHeading })),
       ...(cortado ? { aviso: `Mostrando até ${limite} códigos por nível. ${saidaDoCorte}` } : {}),
       sh4: [...sh4].map(([codigo, descricao]) => ({ sh4: codigo, descricao })),
       sh2: [...sh2].map(([codigo, descricao]) => ({ sh2: codigo, descricao })),
       fonte: `${FONTE}, tabelas NCM e SH`,
-    };
+    } };
   },
 
   async buscar_pais(bruto, { cliente }) {
@@ -432,11 +511,11 @@ const executores = {
     const alvo = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     /** @param {string} t */
     const casa = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(alvo);
-    return {
+    return { resultado: {
       paises: paises.data.list.map((p) => ({ pais: p.id, nome: p.text })),
       blocos: blocos.data.list.filter((b) => casa(b.text)).map((b) => ({ bloco: b.id, nome: b.text })),
       fonte: `${FONTE}, tabelas de países e blocos`,
-    };
+    } };
   },
 
   async consultar_comercio(bruto, { cliente }) {
@@ -482,7 +561,8 @@ const executores = {
     }));
     const observacoes = ['Valores em dólares americanos (US$), sem correção pela inflação.'];
     if (args.uf?.length) observacoes.push('UF do produto: de origem na exportação e de destino na importação.');
-    return { ...resumirComAvisos(r.data.list.map(normalizarLinha), args, atualizacao, args.ncm), procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) };
+    const { saida, series } = resumirComAvisos(r.data.list.map(normalizarLinha), args, atualizacao, args.ncm);
+    return { resultado: { ...saida, procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) }, series };
   },
 
   async consultar_municipios(bruto, { cliente }) {
@@ -541,7 +621,8 @@ const executores = {
       'O município é o do declarante da operação, não necessariamente o do produtor ou do comprador.',
       'Valores em dólares americanos (US$), sem correção pela inflação.',
     ];
-    return { ...resumirComAvisos(linhas, args, atualizacao), procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) };
+    const { saida, series } = resumirComAvisos(linhas, args, atualizacao);
+    return { resultado: { ...saida, procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) }, series };
   },
 };
 
@@ -573,12 +654,12 @@ export async function executar(nome, args, contexto) {
       }),
     };
     const executor = executores[/** @type {NomeFerramenta} */ (nome)];
-    const resultado = await executor(validos, { ...contexto, cliente });
+    const { resultado, series } = await executor(validos, { ...contexto, cliente });
     if (observacoes.length) {
       resultado.procedencia ??= {};
       resultado.procedencia.observacoes = [...(resultado.procedencia.observacoes ?? []), ...observacoes];
     }
-    return { resultado };
+    return { resultado, emTexto: series ? consultaEmTexto(resultado, series) : resultado };
   } catch (erro) {
     if (erro instanceof ErroEntrada) return { erro: erro.message, tipo: 'entrada' };
     if (erro instanceof ErroFonte) return { erro: erro.message, tipo: 'fonte' };

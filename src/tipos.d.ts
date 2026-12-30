@@ -35,6 +35,7 @@ export interface DefinicaoFerramenta {
   title: string;
   description: string;
   inputSchema: EsquemaJson;
+  outputSchema: EsquemaJson;
   annotations?: {
     readOnlyHint?: boolean;
     openWorldHint?: boolean;
@@ -87,6 +88,7 @@ export type MetricaMunicipio = 'fob' | 'kg';
 export type DetalheGeral = 'ncm' | 'sh6' | 'sh4' | 'sh2' | 'pais' | 'bloco' | 'uf' | 'via' | 'urf';
 export type DetalheMunicipio = 'municipio' | 'sh4' | 'sh2' | 'pais' | 'bloco' | 'uf';
 export type DetalheModo = 'resumo' | 'completo';
+export type FormatoSaida = 'linhas' | 'series';
 export type CampoNumerico = 'fob_usd' | 'kg' | 'quantidade' | 'frete_usd' | 'seguro_usd' | 'cif_usd';
 export type NomeFerramenta =
   | 'atualizacao'
@@ -112,6 +114,8 @@ export interface ArgsConsultaBase {
   metricas?: MetricaEntrada[];
   limite?: number;
   detalhe?: DetalheModo;
+  formato?: FormatoSaida;
+  pagina?: number;
 }
 
 export interface ArgsConsultarComercio extends ArgsConsultaBase {
@@ -196,14 +200,38 @@ export interface ResumoOutros extends TotaisNumericos {
   linhas: number;
 }
 
+/** Uma categoria com seus dados uma vez só e a série de períodos em ordem cronológica. */
+export interface SerieCategoria {
+  categoria: LinhaNormalizada;
+  /** Soma da categoria no período inteiro, mesmo quando a página traz só parte dos pontos. */
+  totais: TotaisNumericos;
+  pontos: LinhaNormalizada[];
+  /** Presente quando a página corta a série: os demais pontos estão em outra página. */
+  parcial?: true;
+}
+
+export interface Paginacao {
+  pagina: number;
+  paginas: number;
+  linhas_por_pagina: number;
+  linhas_nesta_pagina: number;
+  /** Linhas somadas de todas as páginas (as categorias fora do resumo não entram). */
+  linhas_paginadas: number;
+  proxima_pagina?: number;
+}
+
 export interface ResultadoResumo {
   total_linhas: number;
   categorias: number;
   totais: TotaisNumericos;
-  linhas: LinhaNormalizada[];
+  /** formato "linhas" (padrão). */
+  linhas?: LinhaNormalizada[];
+  /** formato "series". */
+  series?: SerieCategoria[];
   truncado: boolean;
   outros?: ResumoOutros;
   aviso?: string;
+  paginacao?: Paginacao;
 }
 
 export interface ResultadoComProcedencia {
@@ -211,9 +239,15 @@ export interface ResultadoComProcedencia {
   [chave: string]: unknown;
 }
 
+/** O que cada ferramenta devolve: o resultado e, nas consultas, a página em séries para o texto do MCP. */
+export interface SaidaExecutor {
+  resultado: ResultadoComProcedencia;
+  series?: SerieCategoria[];
+}
+
 export type ResultadoExecucao =
-  | { resultado: ResultadoComProcedencia; erro?: undefined; tipo?: undefined }
-  | { resultado?: undefined; erro: string; tipo: 'entrada' | 'fonte' };
+  | { resultado: ResultadoComProcedencia; emTexto: Record<string, unknown>; erro?: undefined; tipo?: undefined }
+  | { resultado?: undefined; emTexto?: undefined; erro: string; tipo: 'entrada' | 'fonte' };
 
 export interface RespostaDatasMdic {
   success?: boolean;

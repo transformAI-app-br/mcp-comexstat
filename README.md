@@ -75,9 +75,39 @@ O exemplo foi encurtado: a resposta real traz as 10 maiores UFs, as outras somad
 As consultas seguem descoberta progressiva, para não encher o contexto do assistente:
 
 - **Por padrão** (`detalhe: "resumo"`): os totais de todas as linhas, as 10 maiores categorias em US$ FOB (ou quantas pedir em `limite`) e o restante somado em `outros`. Categoria é o que foi pedido em `detalhar_por`: país, produto, UF, município. Com `por_mes`, cada categoria vem com a série inteira, em ordem cronológica.
-- **Quando o usuário pede tudo** (`detalhe: "completo"`): todas as linhas, até 500, e a procedência com as instruções para refazer a consulta.
+- **Quando o usuário pede tudo** (`detalhe: "completo"`): todas as linhas, em páginas de 500, e a procedência com as instruções para refazer a consulta.
 
 A consulta exata à API oficial vai sempre, nos dois modos. Exemplo: café não torrado exportado por MG em 2025, por país. O resumo, com 10 países, tem 1,8 KB; o completo, com 93 países, tem 7 KB. O total, US$ 11,26 bilhões, é o mesmo.
+
+### Séries compactas
+
+Em série mensal ou de vários anos, o formato padrão (`formato: "linhas"`) repete os dados da categoria, como a descrição do produto, em cada período. Com `formato: "series"`, cada categoria aparece uma vez, com o total do período e a lista de pontos em ordem (exemplo com valores fictícios):
+
+```json
+{
+  "series": [
+    {
+      "categoria": { "ncm": "09011110", "ncm_descricao": "Café não torrado, não descafeinado, em grão" },
+      "totais": { "fob_usd": 2706, "kg": 276 },
+      "pontos": [
+        { "ano": "2025", "mes": "01", "fob_usd": 901, "kg": 91 },
+        { "ano": "2025", "mes": "02", "fob_usd": 902, "kg": 92 },
+        { "ano": "2025", "mes": "03", "fob_usd": 903, "kg": 93 }
+      ]
+    }
+  ]
+}
+```
+
+Os números são os mesmos nos dois formatos; mudam só a forma e o tamanho. Nos testes, com 10 produtos, os dados caem de 29 KB para 10 KB em 12 meses e de 114 KB para 30 KB em 48 meses.
+
+### Páginas
+
+Acima de 500 linhas, a resposta vem em páginas. `paginacao` informa a página, o total de páginas e a próxima; peça a seguinte repetindo a consulta com `pagina`. Em toda página, `totais` é a soma do conjunto inteiro, e as linhas mostradas mais `outros` fecham com `totais`. A ordem é fixa: categorias da maior para a menor e, em cada uma, períodos em ordem. As páginas saem da mesma consulta à fonte, sem nova chamada ao Comex Stat. Se `procedencia.dados_atualizados_em` mudar entre duas páginas, o MDIC publicou dados novos: recomece da página 1.
+
+### No MCP: `content` e `structuredContent`
+
+Cada ferramenta declara o formato da resposta em `outputSchema`, e a resposta completa vai em `structuredContent`. Para o cliente que declara a versão 2025-06-18 ou 2025-11-25 do protocolo (cabeçalho `MCP-Protocol-Version`), `content` leva os mesmos dados em texto curto, com cada categoria uma vez só, em vez de repetir o JSON. Sem a versão declarada, ou em 2025-03-26, `content` continua com o JSON completo.
 
 ### Avisos
 
@@ -86,7 +116,7 @@ O campo `aviso` aparece quando a resposta pede cuidado na leitura:
 - o período pedido passa do último mês disponível, ou é todo futuro;
 - a consulta não retornou nenhuma linha;
 - a `quantidade` pode somar unidades estatísticas diferentes, por não ser de um único NCM;
-- a lista foi resumida ou cortada, inclusive em `buscar_produto`, que mostra até 30 códigos por nível.
+- a lista foi resumida, cortada ou dividida em páginas, inclusive em `buscar_produto`, que mostra até 30 códigos por nível.
 
 ## O que este servidor resolve por você
 
@@ -102,7 +132,7 @@ A API oficial tem armadilhas que este servidor trata e registra na procedência:
 - **Período:** dados mensais desde 1997, até o último mês fechado. De 1989 a 1996 a metodologia é outra (NBM), e esses anos ficam fora deste servidor.
 - **Dados por município:** são mais agregados (produto até SH4) e usam o município do declarante da operação, que não é necessariamente o do produtor ou do comprador.
 - **Municípios novos:** três municípios do IBGE ainda não existem na tabela do Comex Stat. São Aroeiras do Itaim (PI), Figueirão (MS) e Boa Esperança do Norte (MT).
-- **Limites:** valem os mesmos de tempo e de linhas da API oficial. No modo completo, respostas acima de 500 linhas vêm com as categorias de maior valor e `truncado: true`.
+- **Limites:** valem os mesmos de tempo e de linhas da API oficial. Respostas acima de 500 linhas vêm em páginas de 500, com `truncado: true` e `paginacao`.
 
 ## Como funciona
 
@@ -111,11 +141,12 @@ Um Cloudflare Worker, sem banco nem segredos:
 ```
 src/index.js        rotas /mcp/comexstat e /api/v1/comexstat
 src/mcp.js          MCP sem estado sobre Streamable HTTP (JSON-RPC)
+src/texto.js        texto curto do campo content do MCP
 src/rest.js         API REST com as mesmas ferramentas
 src/ferramentas.js  tradução dos parâmetros, normalização e procedência
 src/codigos.js      UF e município: IBGE ↔ Comex Stat
 src/comexstat.js    cliente da API oficial, com cache e cópia para indisponibilidade
-ferramentas.json    definições das ferramentas (MCP e base do openapi.json)
+ferramentas.json    definições das ferramentas, com entrada e saída (MCP e base do openapi.json)
 ```
 
 As consultas ficam frescas por 6 horas, as datas de atualização por 1 hora, a tabela de municípios por 24 horas e as demais tabelas por 7 dias. Após esse prazo, o servidor tenta consultar a API oficial novamente.

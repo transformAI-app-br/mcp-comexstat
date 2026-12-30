@@ -64,3 +64,74 @@ export function validar(esquema, valor, caminho = 'entrada') {
   }
   return valor;
 }
+
+// Palavras-chave de JSON Schema que conferirEsquema confere (description e title são só documentação).
+// Os outputSchema de ferramentas.json só podem usar estas: qualquer outra é apontada como erro, não ignorada.
+export const PALAVRAS_ESQUEMA = new Set([
+  'type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'pattern',
+  'minItems', 'maxItems', 'minLength', 'maxLength', 'minimum', 'maximum', 'description', 'title',
+]);
+
+/**
+ * @param {unknown} valor
+ * @returns {string}
+ */
+function tipoJson(valor) {
+  if (valor === null) return 'null';
+  if (Array.isArray(valor)) return 'array';
+  if (typeof valor === 'number') return Number.isInteger(valor) ? 'integer' : 'number';
+  return typeof valor;
+}
+
+/**
+ * Confere um valor contra um esquema de saída e devolve a lista de desvios (vazia quando confere).
+ * Ao contrário de validar(), não corrige nem interrompe no primeiro erro: null não vale como objeto,
+ * tipos podem vir em lista (["string", "null"]) e additionalProperties pode ser um esquema.
+ * @param {EsquemaJson} esquema
+ * @param {unknown} valor
+ * @param {string} [caminho]
+ * @returns {string[]}
+ */
+export function conferirEsquema(esquema, valor, caminho = '$') {
+  /** @type {string[]} */
+  const erros = [];
+  for (const palavra of Object.keys(esquema)) {
+    if (!PALAVRAS_ESQUEMA.has(palavra)) erros.push(`${caminho}: o esquema usa "${palavra}", que este validador não confere.`);
+  }
+  const tipo = tipoJson(valor);
+  if (esquema.type !== undefined) {
+    const aceitos = typeof esquema.type === 'string' ? [esquema.type] : esquema.type;
+    const finito = typeof valor !== 'number' || Number.isFinite(valor);
+    if (!finito || !(aceitos.includes(tipo) || (tipo === 'integer' && aceitos.includes('number')))) {
+      erros.push(`${caminho}: esperado ${aceitos.join(' ou ')}, veio ${finito ? tipo : 'número não finito'}.`);
+      return erros;
+    }
+  }
+  if (esquema.enum && !(typeof valor === 'string' && esquema.enum.includes(valor))) erros.push(`${caminho}: deve ser um de ${esquema.enum.join(', ')}.`);
+  if (typeof valor === 'string') {
+    if (esquema.pattern && !new RegExp(esquema.pattern).test(valor)) erros.push(`${caminho}: formato inválido.`);
+    if (esquema.minLength !== undefined && valor.length < esquema.minLength) erros.push(`${caminho}: menos de ${esquema.minLength} caracteres.`);
+    if (esquema.maxLength !== undefined && valor.length > esquema.maxLength) erros.push(`${caminho}: mais de ${esquema.maxLength} caracteres.`);
+  } else if (typeof valor === 'number') {
+    if (esquema.minimum !== undefined && valor < esquema.minimum) erros.push(`${caminho}: abaixo de ${esquema.minimum}.`);
+    if (esquema.maximum !== undefined && valor > esquema.maximum) erros.push(`${caminho}: acima de ${esquema.maximum}.`);
+  } else if (Array.isArray(valor)) {
+    if (esquema.minItems !== undefined && valor.length < esquema.minItems) erros.push(`${caminho}: menos de ${esquema.minItems} itens.`);
+    if (esquema.maxItems !== undefined && valor.length > esquema.maxItems) erros.push(`${caminho}: mais de ${esquema.maxItems} itens.`);
+    const esquemaItem = esquema.items;
+    if (esquemaItem) valor.forEach((item, i) => erros.push(...conferirEsquema(esquemaItem, item, `${caminho}[${i}]`)));
+  } else if (typeof valor === 'object' && valor !== null) {
+    const objeto = /** @type {Record<string, unknown>} */ (valor);
+    const propriedades = esquema.properties ?? {};
+    for (const campo of esquema.required ?? []) {
+      if (!Object.hasOwn(objeto, campo)) erros.push(`${caminho}.${campo}: falta o campo obrigatório.`);
+    }
+    for (const [campo, conteudo] of Object.entries(objeto)) {
+      const declarado = Object.hasOwn(propriedades, campo) ? propriedades[campo] : undefined;
+      if (declarado) erros.push(...conferirEsquema(declarado, conteudo, `${caminho}.${campo}`));
+      else if (esquema.additionalProperties === false) erros.push(`${caminho}.${campo}: campo fora do esquema.`);
+      else if (typeof esquema.additionalProperties === 'object') erros.push(...conferirEsquema(esquema.additionalProperties, conteudo, `${caminho}.${campo}`));
+    }
+  }
+  return erros;
+}

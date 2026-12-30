@@ -8,6 +8,77 @@
       "properties": {},
       "additionalProperties": false
     },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "dados_gerais": {
+          "type": "object",
+          "properties": {
+            "atualizado_em": {
+              "type": "string",
+              "description": "Data da última atualização no Comex Stat, AAAA-MM-DD."
+            },
+            "ultimo_mes": {
+              "type": "string",
+              "description": "Último mês com dados, AAAA-MM."
+            }
+          },
+          "required": [
+            "atualizado_em",
+            "ultimo_mes"
+          ],
+          "additionalProperties": false
+        },
+        "dados_por_municipio": {
+          "type": "object",
+          "properties": {
+            "atualizado_em": {
+              "type": "string",
+              "description": "Data da última atualização no Comex Stat, AAAA-MM-DD."
+            },
+            "ultimo_mes": {
+              "type": "string",
+              "description": "Último mês com dados, AAAA-MM."
+            }
+          },
+          "required": [
+            "atualizado_em",
+            "ultimo_mes"
+          ],
+          "additionalProperties": false
+        },
+        "fonte": {
+          "type": "string"
+        },
+        "documentacao": {
+          "type": "string",
+          "description": "Endereço da documentação da API oficial."
+        },
+        "procedencia": {
+          "type": "object",
+          "description": "Só aparece quando parte da resposta veio de uma cópia guardada, por indisponibilidade do Comex Stat.",
+          "properties": {
+            "observacoes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "observacoes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "dados_gerais",
+        "dados_por_municipio",
+        "fonte",
+        "documentacao"
+      ],
+      "additionalProperties": false
+    },
     "annotations": {
       "readOnlyHint": true,
       "openWorldHint": true
@@ -40,6 +111,137 @@
       ],
       "additionalProperties": false
     },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "ncm": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "properties": {
+              "ncm": {
+                "type": "string"
+              },
+              "descricao": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "unidade": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Unidade estatística do NCM, a da métrica quantidade."
+              }
+            },
+            "required": [
+              "ncm"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "sh6": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "properties": {
+              "sh6": {
+                "type": "string"
+              },
+              "descricao": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "sh6"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "aviso": {
+          "type": "string",
+          "description": "Presente quando a lista foi cortada."
+        },
+        "sh4": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "properties": {
+              "sh4": {
+                "type": "string"
+              },
+              "descricao": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "sh4"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "sh2": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "properties": {
+              "sh2": {
+                "type": "string"
+              },
+              "descricao": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "sh2"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "fonte": {
+          "type": "string"
+        },
+        "procedencia": {
+          "type": "object",
+          "description": "Só aparece quando parte da resposta veio de uma cópia guardada, por indisponibilidade do Comex Stat.",
+          "properties": {
+            "observacoes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "observacoes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "ncm",
+        "sh6",
+        "sh4",
+        "sh2",
+        "fonte"
+      ],
+      "additionalProperties": false
+    },
     "annotations": {
       "readOnlyHint": true,
       "openWorldHint": true
@@ -64,6 +266,83 @@
       ],
       "additionalProperties": false
     },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "paises": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "pais": {
+                "type": "string",
+                "description": "Código do país no Comex Stat."
+              },
+              "nome": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "pais"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "blocos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "bloco": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "description": "Código do bloco econômico no Comex Stat."
+              },
+              "nome": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "bloco"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "fonte": {
+          "type": "string"
+        },
+        "procedencia": {
+          "type": "object",
+          "description": "Só aparece quando parte da resposta veio de uma cópia guardada, por indisponibilidade do Comex Stat.",
+          "properties": {
+            "observacoes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "observacoes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "paises",
+        "blocos",
+        "fonte"
+      ],
+      "additionalProperties": false
+    },
     "annotations": {
       "readOnlyHint": true,
       "openWorldHint": true
@@ -72,7 +351,7 @@
   {
     "name": "consultar_comercio",
     "title": "Consultar exportações ou importações",
-    "description": "Exportações ou importações do Brasil desde 1997: valor em US$ FOB, peso em kg e quantidade, com filtros e detalhamento por produto, país, bloco, UF, via e URF. UF vai por sigla; a tradução para os códigos próprios do Comex Stat é feita aqui e registrada na procedência. A resposta traz a consulta exata feita à API oficial e a data de atualização, para que o número possa ser refeito no Comex Stat. Por padrão responde resumido: os totais, as 10 maiores categorias com toda a série de tempo delas e o restante somado em \"outros\".",
+    "description": "Exportações ou importações do Brasil desde 1997: valor em US$ FOB, peso em kg e quantidade, com filtros e detalhamento por produto, país, bloco, UF, via e URF. UF vai por sigla; a tradução para os códigos próprios do Comex Stat é feita aqui e registrada na procedência. A resposta traz a consulta exata feita à API oficial e a data de atualização, para que o número possa ser refeito no Comex Stat. Por padrão responde resumido: os totais, as 10 maiores categorias com toda a série de tempo delas e o restante somado em \"outros\". Em série mensal ou de vários anos, peça formato \"series\": cada categoria vem uma vez, com seus períodos em ordem. Acima de 500 linhas a resposta vem em páginas.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -213,13 +492,476 @@
             "resumo",
             "completo"
           ],
-          "description": "resumo (padrão): as maiores categorias em US$ FOB, o restante somado em \"outros\" e os totais. completo: todas as linhas (até 500) e a procedência com instruções para refazer. Use completo só quando o usuário pedir a lista inteira."
+          "description": "resumo (padrão): as maiores categorias em US$ FOB, o restante somado em \"outros\" e os totais. completo: todas as linhas, em páginas de 500, e a procedência com instruções para refazer. Use completo só quando o usuário pedir a lista inteira."
+        },
+        "formato": {
+          "type": "string",
+          "enum": [
+            "linhas",
+            "series"
+          ],
+          "description": "linhas (padrão): uma linha por categoria e período, com os dados da categoria repetidos em cada linha. series: cada categoria aparece uma vez, com seus dados e a lista de períodos em ordem; prefira em série mensal ou de vários anos, porque a resposta fica bem menor."
+        },
+        "pagina": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Página do resultado, quando ele passa de 500 linhas. Padrão: 1. O campo \"paginacao\" da resposta diz quantas páginas há."
         }
       },
       "required": [
         "fluxo",
         "de",
         "ate"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "total_linhas": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Linhas devolvidas pela fonte, antes do resumo e da paginação."
+        },
+        "categorias": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Categorias distintas (país, produto, município...), sem contar o tempo."
+        },
+        "totais": {
+          "type": "object",
+          "properties": {
+            "fob_usd": {
+              "type": "number"
+            },
+            "kg": {
+              "type": "number"
+            },
+            "quantidade": {
+              "type": "number"
+            },
+            "frete_usd": {
+              "type": "number"
+            },
+            "seguro_usd": {
+              "type": "number"
+            },
+            "cif_usd": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Soma de todas as linhas da fonte, igual em qualquer página, formato ou detalhe."
+        },
+        "linhas": {
+          "type": "array",
+          "maxItems": 500,
+          "description": "Formato \"linhas\" (padrão): uma linha por categoria e período, das maiores categorias para as menores e, em cada uma, em ordem cronológica.",
+          "items": {
+            "type": "object",
+            "description": "Além das métricas e do tempo, traz os campos pedidos em detalhar_por: pais, bloco, uf, via, urf, municipio, ncm, sh6, sh4 e sh2 (os quatro últimos com a descrição em ncm_descricao, sh6_descricao, sh4_descricao e sh2_descricao).",
+            "properties": {
+              "ano": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "mes": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "description": "Só com por_mes."
+              },
+              "municipio_ibge": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Código IBGE do município; null quando ele não está na tabela do Comex Stat."
+              },
+              "fob_usd": {
+                "type": "number"
+              },
+              "kg": {
+                "type": "number"
+              },
+              "quantidade": {
+                "type": "number"
+              },
+              "frete_usd": {
+                "type": "number"
+              },
+              "seguro_usd": {
+                "type": "number"
+              },
+              "cif_usd": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "series": {
+          "type": "array",
+          "maxItems": 500,
+          "description": "Formato \"series\": cada categoria uma vez, das maiores para as menores, com sua série de períodos.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "categoria": {
+                "type": "object",
+                "description": "Os campos pedidos em detalhar_por, uma vez só: pais, bloco, uf, via, urf, municipio, ncm, sh6, sh4 e sh2 (os quatro últimos com a descrição em ncm_descricao, sh6_descricao, sh4_descricao e sh2_descricao). Vazio quando não há detalhamento.",
+                "properties": {
+                  "municipio_ibge": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Código IBGE do município; null quando ele não está na tabela do Comex Stat."
+                  }
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "totais": {
+                "type": "object",
+                "properties": {
+                  "fob_usd": {
+                    "type": "number"
+                  },
+                  "kg": {
+                    "type": "number"
+                  },
+                  "quantidade": {
+                    "type": "number"
+                  },
+                  "frete_usd": {
+                    "type": "number"
+                  },
+                  "seguro_usd": {
+                    "type": "number"
+                  },
+                  "cif_usd": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Soma da categoria no período inteiro, mesmo quando a página traz só parte dos pontos."
+              },
+              "pontos": {
+                "type": "array",
+                "description": "Um ponto por período, em ordem cronológica.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ano": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ]
+                    },
+                    "mes": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ],
+                      "description": "Só com por_mes."
+                    },
+                    "fob_usd": {
+                      "type": "number"
+                    },
+                    "kg": {
+                      "type": "number"
+                    },
+                    "quantidade": {
+                      "type": "number"
+                    },
+                    "frete_usd": {
+                      "type": "number"
+                    },
+                    "seguro_usd": {
+                      "type": "number"
+                    },
+                    "cif_usd": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "parcial": {
+                "type": "boolean",
+                "description": "Presente (true) quando a página corta a série: os demais pontos estão em outra página."
+              }
+            },
+            "required": [
+              "categoria",
+              "totais",
+              "pontos"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "truncado": {
+          "type": "boolean",
+          "description": "Verdadeiro quando o resultado passa de 500 linhas e vem em páginas."
+        },
+        "outros": {
+          "type": "object",
+          "description": "Soma do que não está nesta resposta: categorias fora do resumo e linhas de outras páginas. As linhas mostradas mais \"outros\" fecham com \"totais\".",
+          "properties": {
+            "categorias": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "linhas": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fob_usd": {
+              "type": "number"
+            },
+            "kg": {
+              "type": "number"
+            },
+            "quantidade": {
+              "type": "number"
+            },
+            "frete_usd": {
+              "type": "number"
+            },
+            "seguro_usd": {
+              "type": "number"
+            },
+            "cif_usd": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "categorias",
+            "linhas"
+          ],
+          "additionalProperties": false
+        },
+        "aviso": {
+          "type": "string",
+          "description": "Presente quando a resposta pede cuidado na leitura."
+        },
+        "paginacao": {
+          "type": "object",
+          "description": "Só aparece quando o resultado passa de 500 linhas.",
+          "properties": {
+            "pagina": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "paginas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "linhas_por_pagina": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "linhas_nesta_pagina": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "linhas_paginadas": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Linhas somadas de todas as páginas; as categorias fora do resumo não entram."
+            },
+            "proxima_pagina": {
+              "type": "integer",
+              "minimum": 2,
+              "description": "Ausente na última página."
+            }
+          },
+          "required": [
+            "pagina",
+            "paginas",
+            "linhas_por_pagina",
+            "linhas_nesta_pagina",
+            "linhas_paginadas"
+          ],
+          "additionalProperties": false
+        },
+        "procedencia": {
+          "type": "object",
+          "properties": {
+            "fonte": {
+              "type": "string"
+            },
+            "consulta": {
+              "type": "object",
+              "description": "A consulta exata enviada à API oficial.",
+              "properties": {
+                "endpoint": {
+                  "type": "string"
+                },
+                "corpo": {
+                  "type": "object",
+                  "properties": {
+                    "flow": {
+                      "type": "string",
+                      "enum": [
+                        "export",
+                        "import"
+                      ]
+                    },
+                    "monthDetail": {
+                      "type": "boolean"
+                    },
+                    "period": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "filters": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "filter": {
+                            "type": "string"
+                          },
+                          "values": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "filter",
+                          "values"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "details": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "metrics": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "flow",
+                    "monthDetail",
+                    "period",
+                    "filters",
+                    "details",
+                    "metrics"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "endpoint",
+                "corpo"
+              ],
+              "additionalProperties": false
+            },
+            "dados_atualizados_em": {
+              "type": "string",
+              "description": "Data da edição do Comex Stat usada, AAAA-MM-DD."
+            },
+            "ultimo_mes_disponivel": {
+              "type": "string",
+              "description": "AAAA-MM."
+            },
+            "consultado_em": {
+              "type": "string",
+              "description": "Instante em que os dados foram obtidos da fonte, em UTC."
+            },
+            "traducoes": {
+              "type": "array",
+              "description": "Códigos do IBGE trocados pelos do Comex Stat.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "campo": {
+                    "type": "string"
+                  },
+                  "de": {
+                    "type": "string"
+                  },
+                  "para": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "campo",
+                  "de",
+                  "para"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "observacoes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "como_refazer": {
+              "type": "string",
+              "description": "Só no detalhe completo."
+            },
+            "especificacao": {
+              "type": "string",
+              "description": "Só no detalhe completo."
+            }
+          },
+          "required": [
+            "fonte",
+            "consulta",
+            "dados_atualizados_em",
+            "ultimo_mes_disponivel",
+            "consultado_em",
+            "observacoes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "total_linhas",
+        "categorias",
+        "totais",
+        "truncado",
+        "procedencia"
       ],
       "additionalProperties": false
     },
@@ -231,7 +973,7 @@
   {
     "name": "consultar_municipios",
     "title": "Consultar por município",
-    "description": "Exportações ou importações por município, desde 1997, com produto até o nível SH4 e país parceiro. Municípios vão pelo código IBGE e UFs pela sigla. O município é o do declarante da operação, não necessariamente o do produtor ou do comprador. Por padrão responde resumido: os totais, as 10 maiores categorias com toda a série de tempo delas e o restante somado em \"outros\".",
+    "description": "Exportações ou importações por município, desde 1997, com produto até o nível SH4 e país parceiro. Municípios vão pelo código IBGE e UFs pela sigla. O município é o do declarante da operação, não necessariamente o do produtor ou do comprador. Por padrão responde resumido: os totais, as 10 maiores categorias com toda a série de tempo delas e o restante somado em \"outros\". Em série mensal ou de vários anos, peça formato \"series\": cada categoria vem uma vez, com seus períodos em ordem. Acima de 500 linhas a resposta vem em páginas.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -331,13 +1073,476 @@
             "resumo",
             "completo"
           ],
-          "description": "resumo (padrão): as maiores categorias em US$ FOB, o restante somado em \"outros\" e os totais. completo: todas as linhas (até 500) e a procedência com instruções para refazer. Use completo só quando o usuário pedir a lista inteira."
+          "description": "resumo (padrão): as maiores categorias em US$ FOB, o restante somado em \"outros\" e os totais. completo: todas as linhas, em páginas de 500, e a procedência com instruções para refazer. Use completo só quando o usuário pedir a lista inteira."
+        },
+        "formato": {
+          "type": "string",
+          "enum": [
+            "linhas",
+            "series"
+          ],
+          "description": "linhas (padrão): uma linha por categoria e período, com os dados da categoria repetidos em cada linha. series: cada categoria aparece uma vez, com seus dados e a lista de períodos em ordem; prefira em série mensal ou de vários anos, porque a resposta fica bem menor."
+        },
+        "pagina": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Página do resultado, quando ele passa de 500 linhas. Padrão: 1. O campo \"paginacao\" da resposta diz quantas páginas há."
         }
       },
       "required": [
         "fluxo",
         "de",
         "ate"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "total_linhas": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Linhas devolvidas pela fonte, antes do resumo e da paginação."
+        },
+        "categorias": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Categorias distintas (país, produto, município...), sem contar o tempo."
+        },
+        "totais": {
+          "type": "object",
+          "properties": {
+            "fob_usd": {
+              "type": "number"
+            },
+            "kg": {
+              "type": "number"
+            },
+            "quantidade": {
+              "type": "number"
+            },
+            "frete_usd": {
+              "type": "number"
+            },
+            "seguro_usd": {
+              "type": "number"
+            },
+            "cif_usd": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": false,
+          "description": "Soma de todas as linhas da fonte, igual em qualquer página, formato ou detalhe."
+        },
+        "linhas": {
+          "type": "array",
+          "maxItems": 500,
+          "description": "Formato \"linhas\" (padrão): uma linha por categoria e período, das maiores categorias para as menores e, em cada uma, em ordem cronológica.",
+          "items": {
+            "type": "object",
+            "description": "Além das métricas e do tempo, traz os campos pedidos em detalhar_por: pais, bloco, uf, via, urf, municipio, ncm, sh6, sh4 e sh2 (os quatro últimos com a descrição em ncm_descricao, sh6_descricao, sh4_descricao e sh2_descricao).",
+            "properties": {
+              "ano": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "mes": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "description": "Só com por_mes."
+              },
+              "municipio_ibge": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Código IBGE do município; null quando ele não está na tabela do Comex Stat."
+              },
+              "fob_usd": {
+                "type": "number"
+              },
+              "kg": {
+                "type": "number"
+              },
+              "quantidade": {
+                "type": "number"
+              },
+              "frete_usd": {
+                "type": "number"
+              },
+              "seguro_usd": {
+                "type": "number"
+              },
+              "cif_usd": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "series": {
+          "type": "array",
+          "maxItems": 500,
+          "description": "Formato \"series\": cada categoria uma vez, das maiores para as menores, com sua série de períodos.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "categoria": {
+                "type": "object",
+                "description": "Os campos pedidos em detalhar_por, uma vez só: pais, bloco, uf, via, urf, municipio, ncm, sh6, sh4 e sh2 (os quatro últimos com a descrição em ncm_descricao, sh6_descricao, sh4_descricao e sh2_descricao). Vazio quando não há detalhamento.",
+                "properties": {
+                  "municipio_ibge": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Código IBGE do município; null quando ele não está na tabela do Comex Stat."
+                  }
+                },
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "totais": {
+                "type": "object",
+                "properties": {
+                  "fob_usd": {
+                    "type": "number"
+                  },
+                  "kg": {
+                    "type": "number"
+                  },
+                  "quantidade": {
+                    "type": "number"
+                  },
+                  "frete_usd": {
+                    "type": "number"
+                  },
+                  "seguro_usd": {
+                    "type": "number"
+                  },
+                  "cif_usd": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Soma da categoria no período inteiro, mesmo quando a página traz só parte dos pontos."
+              },
+              "pontos": {
+                "type": "array",
+                "description": "Um ponto por período, em ordem cronológica.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ano": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ]
+                    },
+                    "mes": {
+                      "type": [
+                        "string",
+                        "integer"
+                      ],
+                      "description": "Só com por_mes."
+                    },
+                    "fob_usd": {
+                      "type": "number"
+                    },
+                    "kg": {
+                      "type": "number"
+                    },
+                    "quantidade": {
+                      "type": "number"
+                    },
+                    "frete_usd": {
+                      "type": "number"
+                    },
+                    "seguro_usd": {
+                      "type": "number"
+                    },
+                    "cif_usd": {
+                      "type": "number"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "parcial": {
+                "type": "boolean",
+                "description": "Presente (true) quando a página corta a série: os demais pontos estão em outra página."
+              }
+            },
+            "required": [
+              "categoria",
+              "totais",
+              "pontos"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "truncado": {
+          "type": "boolean",
+          "description": "Verdadeiro quando o resultado passa de 500 linhas e vem em páginas."
+        },
+        "outros": {
+          "type": "object",
+          "description": "Soma do que não está nesta resposta: categorias fora do resumo e linhas de outras páginas. As linhas mostradas mais \"outros\" fecham com \"totais\".",
+          "properties": {
+            "categorias": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "linhas": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fob_usd": {
+              "type": "number"
+            },
+            "kg": {
+              "type": "number"
+            },
+            "quantidade": {
+              "type": "number"
+            },
+            "frete_usd": {
+              "type": "number"
+            },
+            "seguro_usd": {
+              "type": "number"
+            },
+            "cif_usd": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "categorias",
+            "linhas"
+          ],
+          "additionalProperties": false
+        },
+        "aviso": {
+          "type": "string",
+          "description": "Presente quando a resposta pede cuidado na leitura."
+        },
+        "paginacao": {
+          "type": "object",
+          "description": "Só aparece quando o resultado passa de 500 linhas.",
+          "properties": {
+            "pagina": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "paginas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "linhas_por_pagina": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "linhas_nesta_pagina": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "linhas_paginadas": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Linhas somadas de todas as páginas; as categorias fora do resumo não entram."
+            },
+            "proxima_pagina": {
+              "type": "integer",
+              "minimum": 2,
+              "description": "Ausente na última página."
+            }
+          },
+          "required": [
+            "pagina",
+            "paginas",
+            "linhas_por_pagina",
+            "linhas_nesta_pagina",
+            "linhas_paginadas"
+          ],
+          "additionalProperties": false
+        },
+        "procedencia": {
+          "type": "object",
+          "properties": {
+            "fonte": {
+              "type": "string"
+            },
+            "consulta": {
+              "type": "object",
+              "description": "A consulta exata enviada à API oficial.",
+              "properties": {
+                "endpoint": {
+                  "type": "string"
+                },
+                "corpo": {
+                  "type": "object",
+                  "properties": {
+                    "flow": {
+                      "type": "string",
+                      "enum": [
+                        "export",
+                        "import"
+                      ]
+                    },
+                    "monthDetail": {
+                      "type": "boolean"
+                    },
+                    "period": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "filters": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "filter": {
+                            "type": "string"
+                          },
+                          "values": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "filter",
+                          "values"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "details": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "metrics": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "flow",
+                    "monthDetail",
+                    "period",
+                    "filters",
+                    "details",
+                    "metrics"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "endpoint",
+                "corpo"
+              ],
+              "additionalProperties": false
+            },
+            "dados_atualizados_em": {
+              "type": "string",
+              "description": "Data da edição do Comex Stat usada, AAAA-MM-DD."
+            },
+            "ultimo_mes_disponivel": {
+              "type": "string",
+              "description": "AAAA-MM."
+            },
+            "consultado_em": {
+              "type": "string",
+              "description": "Instante em que os dados foram obtidos da fonte, em UTC."
+            },
+            "traducoes": {
+              "type": "array",
+              "description": "Códigos do IBGE trocados pelos do Comex Stat.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "campo": {
+                    "type": "string"
+                  },
+                  "de": {
+                    "type": "string"
+                  },
+                  "para": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "campo",
+                  "de",
+                  "para"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "observacoes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "como_refazer": {
+              "type": "string",
+              "description": "Só no detalhe completo."
+            },
+            "especificacao": {
+              "type": "string",
+              "description": "Só no detalhe completo."
+            }
+          },
+          "required": [
+            "fonte",
+            "consulta",
+            "dados_atualizados_em",
+            "ultimo_mes_disponivel",
+            "consultado_em",
+            "observacoes"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "total_linhas",
+        "categorias",
+        "totais",
+        "truncado",
+        "procedencia"
       ],
       "additionalProperties": false
     },

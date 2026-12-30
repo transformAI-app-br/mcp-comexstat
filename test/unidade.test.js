@@ -5,6 +5,7 @@ import { criarApp } from '../src/index.js';
 import { criarCliente, ErroFonte } from '../src/comexstat.js';
 import { ErroEntrada, municipioComexParaIbge, municipioIbgeParaComex, ufParaComex } from '../src/codigos.js';
 import { validar } from '../src/validacao.js';
+import * as validacao from '../src/validacao.js';
 
 function clienteFalso() {
   const chamadas = [];
@@ -866,5 +867,468 @@ test('cache: a chave ignora ordem e repetição em todos os filtros, mas separa 
   for (const [campo, [a]] of Object.entries(listas)) {
     await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, ...listas, [campo]: [a] });
     assert.equal(consultas, ++esperadas, `${campo}: valores diferentes não compartilham a cópia`);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------
+// Contrato de saída (card #1972, PR 2): série compacta, paginação, texto do MCP e outputSchema.
+// ------------------------------------------------------------------------------------------------
+
+const VERSOES_COM_SAIDA_ESTRUTURADA = ['2025-11-25', '2025-06-18'];
+const tamanho = (valor) => Buffer.byteLength(typeof valor === 'string' ? valor : JSON.stringify(valor));
+const vezes = (texto, trecho) => texto.split(trecho).length - 1;
+// Desfaz a série compacta: cada ponto volta a ser uma linha com os dados da categoria.
+const achatar = (saida) => saida.series.flatMap((s) => s.pontos.map((p) => ({ ...s.categoria, ...p })));
+
+// Chamada MCP que declara a versão do protocolo no cabeçalho, como fazem os clientes a partir de 2025-06-18.
+async function chamarNaVersao(app, nome, args, versao) {
+  const r = await app.fetch(new Request('https://transformai.app.br/mcp/comexstat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(versao ? { 'MCP-Protocol-Version': versao } : {}) },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: nome, arguments: args } }),
+  }));
+  const corpo = await r.text();
+  return { bytes: Buffer.byteLength(corpo), ...JSON.parse(corpo).result };
+}
+
+// Linhas mensais como as da fonte: produtos (NCM com descrição longa) em meses seguidos a partir de 2022-01.
+// O tamanho da descrição foi calibrado para a resposta de 12 meses ficar perto dos 61 KB medidos na auditoria.
+const DESCRICAO_NCM = (c) => `Café não torrado, não descafeinado, em grão, classificado por tipo, peneira e bebida, da safra corrente, embalado em sacas de 60 kg (lote ${c})`;
+function linhasMensais(meses, categorias = 10) {
+  const lista = [];
+  for (let c = 0; c < categorias; c++) {
+    for (let i = 0; i < meses; i++) {
+      lista.push({
+        year: String(2022 + Math.floor(i / 12)), monthNumber: String((i % 12) + 1).padStart(2, '0'),
+        coNcm: String(9011100 + c).padStart(8, '0'), ncm: DESCRICAO_NCM(c),
+        metricFOB: String((categorias - c) * 1_000_000 + i * 1_001), metricKG: String((categorias - c) * 50_000 + i * 101),
+      });
+    }
+  }
+  return lista;
+}
+const ARGS_MENSAIS = { fluxo: 'exportacao', de: '2022-01', ate: '2022-12', por_mes: true, detalhar_por: ['ncm'] };
+const MESES_DO_ANO = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
+
+// 10 países com 60 meses cada (600 linhas) e 2 países menores, empatados em valor, com 5 meses cada: 610 linhas.
+function linhasParaPaginar() {
+  const lista = [];
+  for (let p = 1; p <= 10; p++) {
+    for (let i = 0; i < 60; i++) {
+      lista.push({ year: String(2020 + Math.floor(i / 12)), monthNumber: String((i % 12) + 1), country: `Pais${p}`, metricFOB: String((100 - p) * 1000 + i), metricKG: String(10 + i) });
+    }
+  }
+  for (let p = 11; p <= 12; p++) {
+    for (let i = 0; i < 5; i++) lista.push({ year: '2025', monthNumber: String(i + 1), country: `Pais${p}`, metricFOB: '1', metricKG: '1' });
+  }
+  return lista;
+}
+const ARGS_PAGINAS = { fluxo: 'exportacao', de: '2020-01', ate: '2025-12', detalhar_por: ['pais'], por_mes: true };
+
+// Fonte falsa com as tabelas de produto, país e bloco.
+function appTabelas() {
+  return criarApp({ cliente: { async obter(caminho) {
+    if (caminho.includes('/dates/updated')) return { success: true, data: { updated: '2026-11-06', year: '2026', monthNumber: '10' } };
+    if (caminho.startsWith('/tables/ncm')) return { success: true, data: { count: 2, list: [
+      { coNcm: '09011110', noNCM: 'Café não torrado, não descafeinado, em grão', unit: 'QUILOGRAMA LIQUIDO' },
+      { coNcm: '09011190', noNCM: 'Outros cafés não torrados, não descafeinados', unit: 'QUILOGRAMA LIQUIDO' },
+    ] } };
+    if (caminho.startsWith('/tables/hs')) return { success: true, data: { count: 1, list: [
+      { subHeadingCode: '090111', subHeading: 'Café não torrado, não descafeinado', headingCode: '0901', heading: 'Café, mesmo torrado ou descafeinado', chapterCode: '09', chapter: 'Café, chá, mate e especiarias' },
+    ] } };
+    if (caminho.startsWith('/tables/countries')) return { success: true, data: { list: [{ id: '160', text: 'China' }, { id: '161', text: 'China, Hong Kong' }] } };
+    if (caminho.startsWith('/tables/economic-blocks')) return { success: true, data: { list: [{ id: '111', text: 'Mercosul' }, { id: '105', text: 'América Central e Caribe' }] } };
+    throw new Error(`caminho inesperado: ${caminho}`);
+  } } });
+}
+
+test('série compacta em consultar_comercio: categoria uma vez só, pontos em ordem e os mesmos números do formato linhas', async () => {
+  // A fonte devolve fora de ordem; a série sai em ordem cronológica.
+  const app = appComLinhas(linhasMensais(12, 3).reverse());
+  const consultar = async (args) => (await chamarFerramenta(app, 'consultar_comercio', { ...ARGS_MENSAIS, ...args })).structuredContent;
+  const emLinhas = await consultar({});
+  const emSeries = await consultar({ formato: 'series' });
+
+  assert.equal(emSeries.linhas, undefined, 'no formato series não vai a lista achatada');
+  assert.deepEqual(emSeries.series.map((s) => s.categoria.ncm), ['09011100', '09011101', '09011102'], 'da maior para a menor em US$ FOB');
+  for (const serie of emSeries.series) {
+    assert.deepEqual(Object.keys(serie.categoria).sort(), ['ncm', 'ncm_descricao']);
+    assert.deepEqual(serie.pontos.map((p) => p.mes), MESES_DO_ANO);
+    for (const ponto of serie.pontos) assert.deepEqual(Object.keys(ponto).sort(), ['ano', 'fob_usd', 'kg', 'mes']);
+    assert.equal(serie.totais.fob_usd, serie.pontos.reduce((s, p) => s + p.fob_usd, 0));
+    assert.equal(serie.totais.kg, serie.pontos.reduce((s, p) => s + p.kg, 0));
+    assert.equal(serie.parcial, undefined);
+  }
+  assert.equal(vezes(JSON.stringify(emLinhas), DESCRICAO_NCM(0)), 12, 'no formato linhas a descrição se repete a cada mês');
+  assert.equal(vezes(JSON.stringify(emSeries), DESCRICAO_NCM(0)), 1, 'no formato series ela aparece uma vez');
+
+  assert.deepEqual(achatar(emSeries), emLinhas.linhas, 'achatando as séries, voltam exatamente as mesmas linhas');
+  for (const campo of ['total_linhas', 'categorias', 'totais', 'truncado', 'outros', 'aviso', 'paginacao']) {
+    assert.deepEqual(emSeries[campo], emLinhas[campo], `${campo} não depende do formato`);
+  }
+  const explicito = await consultar({ formato: 'linhas' });
+  assert.deepEqual(explicito.linhas, emLinhas.linhas, 'linhas é o formato padrão');
+  assert.equal(explicito.series, undefined);
+});
+
+test('série compacta em consultar_municipios e na REST: os dados do município ficam na categoria', async () => {
+  const app = criarApp({ cliente: clienteFalso() });
+  const s = (await chamarFerramenta(app, 'consultar_municipios', { ...CONSULTA, detalhar_por: ['municipio'], formato: 'series' })).structuredContent;
+  assert.deepEqual(s.series, [
+    { categoria: { municipio: 'Varginha - MG', municipio_ibge: '3170701' }, totais: { fob_usd: 9, kg: 2 }, pontos: [{ ano: '2025', fob_usd: 9, kg: 2 }] },
+    { categoria: { municipio: 'São Paulo - SP', municipio_ibge: '3550308' }, totais: { fob_usd: 5, kg: 1 }, pontos: [{ ano: '2025', fob_usd: 5, kg: 1 }] },
+  ]);
+  assert.equal(s.linhas, undefined);
+  assert.deepEqual(s.totais, { fob_usd: 14, kg: 3 });
+
+  const rest = await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/comercio', {
+    method: 'POST', body: JSON.stringify({ ...CONSULTA, detalhar_por: ['pais'], formato: 'series' }),
+  }));
+  assert.equal(rest.status, 200);
+  assert.deepEqual((await rest.json()).series.map((x) => [x.categoria.pais, x.totais.fob_usd, x.pontos.length]), [['Alemanha', 300, 1], ['Estados Unidos', 150, 1]]);
+
+  const invalido = await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, formato: 'tabela' });
+  assert.equal(invalido.isError, true);
+  assert.match(invalido.content[0].text, /deve ser um de: linhas, series/);
+});
+
+for (const [meses, ate] of [[12, '2022-12'], [48, '2025-12']]) {
+  test(`série compacta: redução de bytes em ${meses} meses`, async (t) => {
+    const app = appComLinhas(linhasMensais(meses));
+    const args = { ...ARGS_MENSAIS, ate };
+    // Antes: sem versão declarada e no formato linhas, o JSON vai inteiro em content e de novo em structuredContent.
+    const antes = await chamarNaVersao(app, 'consultar_comercio', args);
+    // Depois: versão declarada (texto curto em content) e formato series.
+    const depois = await chamarNaVersao(app, 'consultar_comercio', { ...args, formato: 'series' }, '2025-11-25');
+    // Depois, sem mudar nada na chamada além da versão declarada: formato padrão (linhas).
+    const padrao = await chamarNaVersao(app, 'consultar_comercio', args, '2025-11-25');
+    assert.equal(antes.structuredContent.linhas.length, meses * 10);
+    assert.deepEqual(achatar(depois.structuredContent), antes.structuredContent.linhas, 'os mesmos números');
+    const medidas = {
+      resposta_mcp_antes: antes.bytes,
+      resposta_mcp_series: depois.bytes,
+      resposta_mcp_formato_padrao: padrao.bytes,
+      dados_formato_linhas: tamanho(antes.structuredContent),
+      dados_formato_series: tamanho(depois.structuredContent),
+      texto_content_antes: tamanho(antes.content[0].text),
+      texto_content_depois: tamanho(padrao.content[0].text),
+    };
+    t.diagnostic(`bytes em ${meses} meses: ${JSON.stringify(medidas)}`);
+    assert.ok(medidas.dados_formato_series <= 0.4 * medidas.dados_formato_linhas, `series deve ter no máximo 40% do formato linhas: ${JSON.stringify(medidas)}`);
+    assert.ok(medidas.resposta_mcp_series <= 0.35 * medidas.resposta_mcp_antes, `a resposta MCP deve cair para no máximo 35%: ${JSON.stringify(medidas)}`);
+    assert.ok(medidas.texto_content_depois <= 0.35 * medidas.texto_content_antes, `o texto de content deve cair para no máximo 35%: ${JSON.stringify(medidas)}`);
+    assert.ok(medidas.resposta_mcp_formato_padrao <= 0.7 * medidas.resposta_mcp_antes, `mesmo no formato padrão a resposta MCP deve cair para no máximo 70%: ${JSON.stringify(medidas)}`);
+  });
+}
+
+test('paginação: acima de 500 linhas, cada página fecha com os totais e a fonte é consultada uma vez só', async (t) => {
+  const lista = linhasParaPaginar();
+  let consultasFonte = 0;
+  const { cliente } = ambienteCache(t, async (url) => {
+    if (new URL(url).pathname.endsWith('/dates/updated')) return Response.json({ success: true, data: { updated: '2026-11-06', year: '2026', monthNumber: '10' } });
+    consultasFonte += 1;
+    return Response.json({ success: true, data: { list: lista } });
+  });
+  const app = criarApp({ cliente });
+  const pagina = async (args) => (await chamarFerramenta(app, 'consultar_comercio', { ...ARGS_PAGINAS, ...args })).structuredContent;
+  const soma = (linhas, campo) => linhas.reduce((s, l) => s + l[campo], 0);
+
+  // Resumo com as 10 maiores categorias: 600 linhas em 2 páginas. As 2 menores (10 linhas) ficam fora do resumo.
+  const p1 = await pagina({});
+  const p2 = await pagina({ pagina: 2 });
+  assert.deepEqual((await pagina({ pagina: 1 })).linhas, p1.linhas, 'sem "pagina" vem a página 1');
+  assert.deepEqual(p1.paginacao, { pagina: 1, paginas: 2, linhas_por_pagina: 500, linhas_nesta_pagina: 500, linhas_paginadas: 600, proxima_pagina: 2 });
+  assert.deepEqual(p2.paginacao, { pagina: 2, paginas: 2, linhas_por_pagina: 500, linhas_nesta_pagina: 100, linhas_paginadas: 600 });
+  assert.equal(p1.linhas.length, 500);
+  assert.equal(p2.linhas.length, 100);
+  for (const p of [p1, p2]) {
+    assert.equal(p.truncado, true);
+    assert.equal(p.total_linhas, 610);
+    assert.equal(p.categorias, 12);
+    assert.deepEqual(p.totais, { fob_usd: soma(lista.map((l) => ({ v: Number(l.metricFOB) })), 'v'), kg: soma(lista.map((l) => ({ v: Number(l.metricKG) })), 'v') }, 'os totais são do conjunto inteiro em todas as páginas');
+    for (const campo of ['fob_usd', 'kg']) assert.equal(soma(p.linhas, campo) + p.outros[campo], p.totais[campo], `página ${p.paginacao.pagina}: linhas + outros = totais em ${campo}`);
+    assert.equal(p.linhas.length + p.outros.linhas, 610);
+  }
+  assert.deepEqual([p1.outros.linhas, p1.outros.categorias], [110, 4], 'fora da página 1: o fim do Pais9, o Pais10 e as 2 categorias fora do resumo');
+  assert.deepEqual([p2.outros.linhas, p2.outros.categorias], [510, 11]);
+  assert.equal(new Set([...p1.linhas, ...p2.linhas].map((l) => `${l.pais}|${l.ano}|${l.mes}`)).size, 600, 'as páginas não se repetem nem deixam buraco');
+  const foraDoResumo = lista.filter((l) => l.country === 'Pais11' || l.country === 'Pais12');
+  assert.equal(soma(p1.linhas, 'fob_usd') + soma(p2.linhas, 'fob_usd') + foraDoResumo.length, p1.totais.fob_usd, 'somando as páginas, só falta o que ficou fora do resumo');
+  assert.match(p1.aviso, /500 linhas/);
+  assert.match(p1.aviso, /página 1 de 2/);
+  assert.match(p1.aviso, /pagina 2/);
+  assert.match(p2.aviso, /página 2 de 2/);
+  assert.doesNotMatch(p2.aviso, /pagina 3/);
+
+  // Série compacta: as mesmas páginas. A categoria cortada pela página vem marcada como parcial, com o total inteiro.
+  const s1 = await pagina({ formato: 'series' });
+  const s2 = await pagina({ formato: 'series', pagina: 2 });
+  assert.deepEqual(achatar(s1), p1.linhas);
+  assert.deepEqual(achatar(s2), p2.linhas);
+  for (const [s, p] of [[s1, p1], [s2, p2]]) {
+    for (const campo of ['paginacao', 'outros', 'totais', 'truncado', 'aviso']) assert.deepEqual(s[campo], p[campo], campo);
+  }
+  const forma = (s) => s.series.map((x) => [x.categoria.pais, x.pontos.length, x.parcial]);
+  assert.deepEqual(forma(s1), [...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`Pais${n}`, 60, undefined]), ['Pais9', 20, true]]);
+  assert.deepEqual(forma(s2), [['Pais9', 40, true], ['Pais10', 60, undefined]]);
+  const totalPais9 = lista.filter((l) => l.country === 'Pais9').reduce((s, l) => s + Number(l.metricFOB), 0);
+  assert.equal(s1.series.at(-1).totais.fob_usd, totalPais9);
+  assert.equal(s2.series[0].totais.fob_usd, totalPais9);
+
+  // Página que não existe é erro de entrada, no MCP e na REST.
+  const alem = await chamarFerramenta(app, 'consultar_comercio', { ...ARGS_PAGINAS, pagina: 3 });
+  assert.equal(alem.isError, true);
+  assert.match(alem.content[0].text, /página 3 não existe.*2 páginas/);
+  const alemRest = await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/comercio', { method: 'POST', body: JSON.stringify({ ...ARGS_PAGINAS, pagina: 3 }) }));
+  assert.equal(alemRest.status, 400);
+  const zero = await chamarFerramenta(app, 'consultar_comercio', { ...ARGS_PAGINAS, pagina: 0 });
+  assert.equal(zero.isError, true);
+  assert.match(zero.content[0].text, /no mínimo 1/);
+
+  // Resultado que cabe em uma página não traz "paginacao" e não tem página 2.
+  const curto = await pagina({ limite: 8 });
+  assert.equal(curto.linhas.length, 480);
+  assert.equal(curto.truncado, false);
+  assert.equal(curto.paginacao, undefined);
+  const semSegunda = await chamarFerramenta(app, 'consultar_comercio', { ...ARGS_PAGINAS, limite: 8, pagina: 2 });
+  assert.equal(semSegunda.isError, true);
+  assert.match(semSegunda.content[0].text, /página 2 não existe.*1 página\b/);
+
+  assert.equal(consultasFonte, 1, 'página e formato não entram na chave de cache: todas as respostas saem da mesma cópia');
+});
+
+test('paginação determinística: a ordem em que a fonte devolve as linhas não muda as páginas', async () => {
+  const lista = linhasParaPaginar();
+  const paginas = async (fonte) => {
+    const app = appComLinhas(fonte);
+    const saida = [];
+    for (const pagina of [1, 2]) saida.push((await chamarFerramenta(app, 'consultar_comercio', { ...ARGS_PAGINAS, detalhe: 'completo', pagina })).structuredContent.linhas);
+    return saida;
+  };
+  const direta = await paginas(lista);
+  const invertida = await paginas([...lista].reverse());
+  assert.deepEqual(direta.map((p) => p.length), [500, 110]);
+  assert.deepEqual(invertida, direta);
+  assert.deepEqual([...new Set(direta[1].map((l) => l.pais))], ['Pais9', 'Pais10', 'Pais11', 'Pais12'], 'categorias empatadas saem pela ordem da chave');
+});
+
+test('MCP: com 2025-06-18 ou 2025-11-25 declarada, content leva texto curto que se basta e o JSON vai uma vez só', async () => {
+  const mensal = appComLinhas(linhasMensais(12, 3));
+  const tabelas = appTabelas();
+  for (const versao of VERSOES_COM_SAIDA_ESTRUTURADA) {
+    for (const formato of ['linhas', 'series']) {
+      const r = await chamarNaVersao(mensal, 'consultar_comercio', { ...ARGS_MENSAIS, formato }, versao);
+      const json = JSON.stringify(r.structuredContent);
+      assert.deepEqual(r.content.map((c) => c.type), ['text'], `${versao} ${formato}`);
+      const texto = r.content[0].text;
+      assert.throws(() => JSON.parse(texto), SyntaxError, 'content não repete o JSON de structuredContent');
+      // Contra o formato linhas o texto cai para menos da metade; contra o series, que já é compacto, basta ser menor.
+      assert.ok(tamanho(texto) < (formato === 'linhas' ? 0.5 : 1) * tamanho(json), `${versao} ${formato}: texto ${tamanho(texto)} B, JSON ${tamanho(json)} B`);
+      // O texto se basta para quem só lê content: totais, cada categoria uma vez, todos os valores mensais e a procedência.
+      assert.equal(vezes(texto, DESCRICAO_NCM(0)), 1);
+      const linhas = formato === 'series' ? achatar(r.structuredContent) : r.structuredContent.linhas;
+      assert.equal(linhas.length, 36);
+      for (const l of linhas) {
+        assert.ok(texto.includes(String(l.fob_usd)), `falta o valor ${l.fob_usd}`);
+        assert.ok(texto.includes(String(l.kg)), `falta o peso ${l.kg}`);
+      }
+      assert.ok(texto.includes(String(r.structuredContent.totais.fob_usd)));
+      assert.ok(texto.includes('Comex Stat, Ministério do Desenvolvimento, Indústria, Comércio e Serviços (MDIC)'));
+      assert.ok(texto.includes('2026-11-06'));
+      assert.ok(texto.includes('POST https://api-comexstat.mdic.gov.br/general?language=pt'));
+      assert.ok(texto.includes(JSON.stringify(r.structuredContent.procedencia.consulta.corpo)), 'a consulta exata continua no texto');
+    }
+
+    const produto = await chamarNaVersao(tabelas, 'buscar_produto', { texto: 'café' }, versao);
+    const pais = await chamarNaVersao(tabelas, 'buscar_pais', { texto: 'ca' }, versao);
+    const atualizacao = await chamarNaVersao(tabelas, 'atualizacao', {}, versao);
+    for (const [nome, r] of [['buscar_produto', produto], ['buscar_pais', pais], ['atualizacao', atualizacao]]) {
+      const texto = r.content[0].text;
+      assert.throws(() => JSON.parse(texto), SyntaxError, `${nome}: content não repete o JSON`);
+      assert.ok(tamanho(texto) < tamanho(r.structuredContent), `${nome}: texto ${tamanho(texto)} B, JSON ${tamanho(r.structuredContent)} B`);
+    }
+    for (const trecho of ['09011110', '09011190', 'Outros cafés não torrados, não descafeinados', 'QUILOGRAMA LIQUIDO', '090111', '0901', 'Café, chá, mate e especiarias']) {
+      assert.ok(produto.content[0].text.includes(trecho), `buscar_produto: falta ${trecho}`);
+    }
+    assert.deepEqual(pais.structuredContent.blocos, [{ bloco: '105', nome: 'América Central e Caribe' }]);
+    for (const trecho of ['160', 'China', '161', 'China, Hong Kong', '105', 'América Central e Caribe']) {
+      assert.ok(pais.content[0].text.includes(trecho), `buscar_pais: falta ${trecho}`);
+    }
+    for (const trecho of ['2026-11-06', '2026-10', 'https://api-comexstat.mdic.gov.br/docs']) {
+      assert.ok(atualizacao.content[0].text.includes(trecho), `atualizacao: falta ${trecho}`);
+    }
+
+    const erro = await chamarNaVersao(mensal, 'consultar_comercio', { ...ARGS_MENSAIS, de: '2023-01' }, versao);
+    assert.equal(erro.isError, true);
+    assert.match(erro.content[0].text, /depois do final/);
+    assert.equal(erro.structuredContent, undefined);
+  }
+});
+
+test('MCP: sem versão declarada, em 2025-03-26 ou com versão desconhecida, content continua com o JSON completo', async () => {
+  const mensal = appComLinhas(linhasMensais(12, 3));
+  const tabelas = appTabelas();
+  for (const versao of [undefined, '2025-03-26', '1999-01-01']) {
+    for (const [app, nome, args] of [
+      [mensal, 'consultar_comercio', ARGS_MENSAIS], [mensal, 'consultar_municipios', { fluxo: 'exportacao', de: '2022-01', ate: '2022-12' }],
+      [tabelas, 'buscar_produto', { texto: 'café' }], [tabelas, 'buscar_pais', { texto: 'ca' }], [tabelas, 'atualizacao', {}],
+    ]) {
+      const r = await chamarNaVersao(app, nome, args, versao);
+      assert.ok(r.structuredContent, `${nome} em ${versao}`);
+      assert.equal(r.content[0].text, JSON.stringify(r.structuredContent), `${nome} em ${versao}`);
+    }
+  }
+});
+
+test('outputSchema: as cinco ferramentas declaram o esquema em tools/list e as saídas conferem com ele', async (t) => {
+  const tools = (await rpc(criarApp({ cliente: clienteFalso() }), { jsonrpc: '2.0', id: 1, method: 'tools/list' })).corpo.result.tools;
+  const esquemas = Object.fromEntries(tools.map((f) => [f.name, f.outputSchema]));
+  const NOMES = ['atualizacao', 'buscar_produto', 'buscar_pais', 'consultar_comercio', 'consultar_municipios'];
+  for (const nome of NOMES) assert.equal(esquemas[nome]?.type, 'object', `${nome} declara outputSchema`);
+
+  // Executável de fato: o esquema só usa palavras-chave que o validador confere.
+  const palavras = (esquema) => [
+    ...Object.keys(esquema),
+    ...Object.values(esquema.properties ?? {}).flatMap(palavras),
+    ...(esquema.items ? palavras(esquema.items) : []),
+    ...(typeof esquema.additionalProperties === 'object' ? palavras(esquema.additionalProperties) : []),
+  ];
+  for (const nome of NOMES) assert.deepEqual(palavras(esquemas[nome]).filter((p) => !validacao.PALAVRAS_ESQUEMA.has(p)), [], nome);
+
+  let conferidas = 0;
+  const conferir = async (app, nome, args, rotulo, esperado = () => {}) => {
+    const r = await chamarFerramenta(app, nome, args);
+    assert.notEqual(r.isError, true, `${nome} (${rotulo}): ${r.content?.[0]?.text}`);
+    const saida = r.structuredContent;
+    assert.deepEqual(validacao.conferirEsquema(esquemas[nome], saida), [], `${nome} (${rotulo})`);
+    if (nome.startsWith('consultar_')) assert.equal(Number('linhas' in saida) + Number('series' in saida), 1, `${nome} (${rotulo}): linhas ou series, nunca os dois`);
+    esperado(saida);
+    conferidas += 1;
+    return saida;
+  };
+
+  // atualizacao: normal e com cópia guardada (ganha procedência).
+  const respostas = clienteFalso();
+  let indisponivel = false;
+  const { cliente, avancar } = ambienteCache(t, async (url) => (indisponivel ? new Response(null, { status: 503 }) : Response.json(await respostas.obter(new URL(url).pathname))));
+  const comCache = criarApp({ cliente });
+  await conferir(comCache, 'atualizacao', {}, 'normal', (s) => assert.equal(s.procedencia, undefined));
+  await conferir(comCache, 'consultar_comercio', CONSULTA, 'antes da queda');
+  avancar(7 * HORA);
+  indisponivel = true;
+  await conferir(comCache, 'atualizacao', {}, 'com cópia', (s) => assert.equal(s.procedencia.observacoes.length, 2));
+  await conferir(comCache, 'consultar_comercio', CONSULTA, 'com cópia', (s) => assert.match(s.procedencia.observacoes.at(-1), /cópia armazenada/));
+
+  // buscar_produto e buscar_pais.
+  const tabelas = appTabelas();
+  await conferir(tabelas, 'buscar_produto', { texto: 'café' }, 'resumo');
+  await conferir(tabelas, 'buscar_produto', { texto: 'café', detalhe: 'completo' }, 'completo');
+  await conferir(tabelas, 'buscar_pais', { texto: 'ca' }, 'com bloco', (s) => assert.equal(s.blocos.length, 1));
+  await conferir(tabelas, 'buscar_pais', { texto: 'china' }, 'sem bloco', (s) => assert.deepEqual(s.blocos, []));
+  const { buscar } = appProdutos({ ncm: 45, sh: 45 });
+  assert.deepEqual(validacao.conferirEsquema(esquemas.buscar_produto, await buscar()), [], 'buscar_produto com aviso de corte');
+
+  // consultar_comercio: resumo, completo, outros, traduções, série, páginas, vazio, quantidade e importação.
+  const simples = criarApp({ cliente: clienteFalso() });
+  await conferir(simples, 'consultar_comercio', { ...CONSULTA, uf: ['MG'], sh4: ['0901'], detalhar_por: ['pais'] }, 'com tradução de UF', (s) => assert.equal(s.procedencia.traducoes.length, 1));
+  await conferir(simples, 'consultar_comercio', { ...CONSULTA, detalhar_por: ['pais'], limite: 1 }, 'resumo com outros', (s) => assert.ok(s.outros && s.aviso));
+  await conferir(simples, 'consultar_comercio', { ...CONSULTA, detalhar_por: ['pais'], detalhe: 'completo' }, 'completo', (s) => assert.ok(s.procedencia.como_refazer && s.procedencia.especificacao));
+  await conferir(simples, 'consultar_comercio', { ...CONSULTA, detalhar_por: ['pais'], formato: 'series' }, 'series anual');
+  const mensal = appComLinhas(linhasMensais(12, 3));
+  await conferir(mensal, 'consultar_comercio', ARGS_MENSAIS, 'mensal em linhas');
+  await conferir(mensal, 'consultar_comercio', { ...ARGS_MENSAIS, formato: 'series' }, 'mensal em series');
+  const paginado = appComLinhas(linhasParaPaginar());
+  for (const formato of ['linhas', 'series']) {
+    for (const pagina of [1, 2]) {
+      await conferir(paginado, 'consultar_comercio', { ...ARGS_PAGINAS, formato, pagina }, `${formato}, página ${pagina}`, (s) => assert.equal(s.paginacao.pagina, pagina));
+    }
+  }
+  await conferir(appComLinhas([]), 'consultar_comercio', { ...CONSULTA, sh4: ['9999'] }, 'vazio', (s) => assert.deepEqual(s.linhas, []));
+  await conferir(appComLinhas([]), 'consultar_comercio', { ...CONSULTA, sh4: ['9999'], formato: 'series' }, 'vazio em series', (s) => assert.deepEqual(s.series, []));
+  const comQuantidade = appComLinhas([
+    { year: '2025', coNcm: '09011110', ncm: 'Café em grão', metricFOB: '300', metricStatistic: '40' },
+    { year: '2025', coNcm: '87032310', ncm: 'Automóvel', metricFOB: '200', metricStatistic: '5' },
+  ]);
+  await conferir(comQuantidade, 'consultar_comercio', { ...CONSULTA, metricas: ['fob', 'quantidade'], detalhar_por: ['ncm'], formato: 'series' }, 'com quantidade', (s) => assert.equal(s.totais.quantidade, 45));
+  const importacao = appComLinhas([{ year: '2025', country: 'Japão', metricFOB: '10', metricFreight: '2', metricInsurance: '1', metricCIF: '13' }]);
+  await conferir(importacao, 'consultar_comercio', { ...CONSULTA, fluxo: 'importacao', metricas: ['fob', 'frete', 'seguro', 'cif'], detalhar_por: ['pais'] }, 'importação', (s) => assert.equal(s.totais.cif_usd, 13));
+
+  // consultar_municipios: com código IBGE, sem código (município fora da tabela) e em série.
+  await conferir(simples, 'consultar_municipios', { ...CONSULTA, municipio_ibge: ['3550308'], uf: ['MG'], detalhar_por: ['municipio'] }, 'com IBGE', (s) => assert.equal(s.linhas[0].municipio_ibge, '3170701'));
+  await conferir(simples, 'consultar_municipios', { ...CONSULTA, detalhar_por: ['municipio'], formato: 'series' }, 'series');
+  const foraDaTabela = criarApp({ cliente: { async obter(caminho) {
+    if (caminho.includes('/dates/updated')) return { success: true, data: { updated: '2026-11-06', year: '2026', monthNumber: '10' } };
+    if (caminho.startsWith('/tables/cities')) return { success: true, data: [] };
+    return { success: true, data: { list: [{ year: '2025', noMunMinsgUf: 'Município Novo - MT', metricFOB: '7', metricKG: '1' }] } };
+  } } });
+  for (const formato of ['linhas', 'series']) {
+    await conferir(foraDaTabela, 'consultar_municipios', { ...CONSULTA, detalhar_por: ['municipio'], formato }, `sem IBGE em ${formato}`, (s) => assert.equal((s.linhas?.[0] ?? s.series[0].categoria).municipio_ibge, null));
+  }
+  assert.equal(conferidas, 26);
+
+  // O esquema recusa saída fora do contrato.
+  const boa = (await chamarFerramenta(paginado, 'consultar_comercio', { ...ARGS_PAGINAS, formato: 'series' })).structuredContent;
+  const estragar = (mudar) => { const copia = structuredClone(boa); mudar(copia); return validacao.conferirEsquema(esquemas.consultar_comercio, copia); };
+  assert.deepEqual(estragar(() => {}), []);
+  assert.equal(estragar((s) => { delete s.procedencia; }).length, 1);
+  assert.equal(estragar((s) => { s.extra = 1; }).length, 1);
+  assert.equal(estragar((s) => { s.totais.fob_usd = '1'; }).length, 1);
+  assert.equal(estragar((s) => { s.series[0].pontos[0].pais = 'x'; }).length, 1);
+  assert.equal(estragar((s) => { delete s.series[0].categoria; }).length, 1);
+  assert.equal(estragar((s) => { s.paginacao.pagina = 0; }).length, 1);
+  assert.equal(estragar((s) => { s.procedencia.consulta.corpo.flow = 'reexport'; }).length, 1);
+  const boaAtualizacao = (await chamarFerramenta(simples, 'atualizacao', {})).structuredContent;
+  delete boaAtualizacao.dados_gerais.ultimo_mes;
+  assert.equal(validacao.conferirEsquema(esquemas.atualizacao, boaAtualizacao).length, 1);
+});
+
+test('validação de saída: conferirEsquema aponta cada desvio e recusa palavra-chave que não confere', () => {
+  const erros = (esquema, valor) => validacao.conferirEsquema(esquema, valor);
+  assert.deepEqual(erros({ type: 'string' }, 'a'), []);
+  assert.equal(erros({ type: 'string' }, 1).length, 1);
+  assert.deepEqual(erros({ type: ['string', 'null'] }, null), []);
+  assert.equal(erros({ type: ['string', 'null'] }, 3).length, 1);
+  assert.deepEqual(erros({ type: 'number' }, 3), [], 'inteiro também é número');
+  assert.deepEqual(erros({ type: 'number' }, 3.5), []);
+  assert.equal(erros({ type: 'integer' }, 3.5).length, 1);
+  assert.equal(erros({ type: 'number' }, Number.NaN).length, 1);
+  assert.equal(erros({ type: 'object' }, null).length, 1, 'null não é objeto');
+  assert.equal(erros({ type: 'object' }, []).length, 1, 'lista não é objeto');
+  assert.equal(erros({ type: 'integer', minimum: 1 }, 0).length, 1);
+  assert.equal(erros({ type: 'string', enum: ['a', 'b'] }, 'c').length, 1);
+  assert.equal(erros({ type: 'array', maxItems: 1, items: { type: 'integer' } }, [1, 2]).length, 1);
+  assert.deepEqual(erros({ type: 'array', items: { type: 'integer' } }, [1, 'a', 2, 'b']).length, 2);
+
+  const objeto = { type: 'object', properties: { a: { type: 'integer' } }, required: ['a'], additionalProperties: false };
+  assert.deepEqual(erros(objeto, { a: 1 }), []);
+  assert.match(erros(objeto, {})[0], /\$\.a/);
+  assert.match(erros(objeto, { a: 1, b: 2 })[0], /\$\.b/);
+  const aberto = { type: 'object', properties: { a: { type: 'integer' } }, additionalProperties: { type: ['string', 'null'] } };
+  assert.deepEqual(erros(aberto, { a: 1, b: 'x', c: null }), []);
+  assert.match(erros(aberto, { b: 2 })[0], /\$\.b/);
+
+  assert.match(erros({ type: 'object', oneOf: [] }, {})[0], /oneOf/, 'palavra-chave fora do conjunto conferido é erro, não é ignorada');
+});
+
+test('OpenAPI: as respostas 200 e os corpos de entrada vêm de ferramentas.json', async () => {
+  const app = criarApp({ cliente: clienteFalso() });
+  const spec = await (await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/openapi.json'))).json();
+  const tools = Object.fromEntries((await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).corpo.result.tools.map((f) => [f.name, f]));
+  const resposta200 = (caminho, metodo) => {
+    const { schema } = spec.paths[caminho][metodo].responses['200'].content['application/json'];
+    return schema.$ref ? spec.components.schemas[schema.$ref.split('/').at(-1)] : schema;
+  };
+  for (const [caminho, metodo, nome] of [
+    ['/atualizacao', 'get', 'atualizacao'], ['/produtos', 'get', 'buscar_produto'], ['/paises', 'get', 'buscar_pais'],
+    ['/comercio', 'post', 'consultar_comercio'], ['/municipios', 'post', 'consultar_municipios'],
+  ]) {
+    assert.ok(tools[nome].outputSchema, `${nome} declara outputSchema`);
+    assert.deepEqual(resposta200(caminho, metodo), tools[nome].outputSchema, `${metodo.toUpperCase()} ${caminho}`);
+  }
+  for (const [caminho, nome] of [['/comercio', 'consultar_comercio'], ['/municipios', 'consultar_municipios']]) {
+    const entrada = spec.paths[caminho].post.requestBody.content['application/json'].schema;
+    assert.deepEqual(entrada, tools[nome].inputSchema);
+    assert.deepEqual(entrada.properties.formato.enum, ['linhas', 'series']);
+    assert.equal(entrada.properties.pagina.type, 'integer');
   }
 });

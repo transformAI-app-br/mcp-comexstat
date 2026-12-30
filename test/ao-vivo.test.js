@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { criarApp } from '../src/index.js';
 import { criarCliente } from '../src/comexstat.js';
+import { definicoes } from '../src/ferramentas.js';
+import { conferirEsquema } from '../src/validacao.js';
 
 const app = criarApp({ cliente: criarCliente() });
 async function chamar(name, args) {
@@ -12,6 +14,9 @@ async function chamar(name, args) {
   }));
   const { result } = await r.json();
   assert.notEqual(result.isError, true, result.content?.[0]?.text);
+  // A resposta real da fonte também tem de caber no outputSchema declarado.
+  const esquema = definicoes.find((d) => d.name === name).outputSchema;
+  assert.deepEqual(conferirEsquema(esquema, result.structuredContent), [], `${name}: saída fora do outputSchema`);
   return result.structuredContent;
 }
 
