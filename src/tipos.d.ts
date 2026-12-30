@@ -230,6 +230,8 @@ export interface RespostaListaMdic<T> {
   message?: string;
   data: {
     list: T[];
+    /** Total de resultados da busca, além da página devolvida (tabelas NCM e SH). */
+    count?: number;
   };
 }
 

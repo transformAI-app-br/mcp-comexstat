@@ -79,6 +79,15 @@ As consultas seguem descoberta progressiva, para não encher o contexto do assis
 
 A consulta exata à API oficial vai sempre, nos dois modos. Exemplo: café não torrado exportado por MG em 2025, por país. O resumo, com 10 países, tem 1,8 KB; o completo, com 93 países, tem 7 KB. O total, US$ 11,26 bilhões, é o mesmo.
 
+### Avisos
+
+O campo `aviso` aparece quando a resposta pede cuidado na leitura:
+
+- o período pedido passa do último mês disponível, ou é todo futuro;
+- a consulta não retornou nenhuma linha;
+- a `quantidade` pode somar unidades estatísticas diferentes, por não ser de um único NCM;
+- a lista foi resumida ou cortada, inclusive em `buscar_produto`, que mostra até 30 códigos por nível.
+
 ## O que este servidor resolve por você
 
 A API oficial tem armadilhas que este servidor trata e registra na procedência:

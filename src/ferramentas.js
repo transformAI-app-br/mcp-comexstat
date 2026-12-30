@@ -44,6 +44,8 @@ const ESPECIFICACAO = 'https://transformai.app.br/blueprints/comercio-exterior-c
 const MAX_LINHAS = 500;
 // Descoberta progressiva: por padrão, as maiores categorias e o restante somado; detalhe "completo" traz tudo.
 const LIMITE_RESUMO = 10;
+// Página pedida às tabelas NCM e SH: é também o máximo de códigos por nível em buscar_produto.
+const LIMITE_BUSCA = 30;
 /**
  * @param {{ detalhe?: string }} args
  * @returns {boolean}
@@ -213,6 +215,55 @@ function resumir(linhas, args) {
 }
 
 /**
+ * @param {{ de: string, ate: string }} periodo
+ * @param {string} ultimoMes
+ * @returns {string | null}
+ */
+function avisoPeriodo({ de, ate }, ultimoMes) {
+  if (de > ultimoMes) return `O período pedido (${de} a ${ate}) é futuro em relação ao último mês disponível no Comex Stat (${ultimoMes}). A falta de dados não significa comércio zero.`;
+  if (ate <= ultimoMes) return null;
+  const [ano, mes] = ultimoMes.split('-');
+  return `O período pedido vai além do último mês disponível no Comex Stat: os dados vão só até ${ultimoMes}, não até ${ate}.${mes === '12' ? '' : ` O ano de ${ano} está incompleto.`}`;
+}
+
+// A unidade estatística é definida por NCM: só há garantia de unidade única quando tudo é de um mesmo NCM.
+// A fonte só aceita metricStatistic com detalhe por NCM; linha sem esse campo conta como sem garantia.
+/**
+ * @param {ResultadoResumo} saida
+ * @param {readonly LinhaNormalizada[]} linhas
+ * @param {readonly string[]} ncm
+ * @returns {string | null}
+ */
+function avisoUnidades(saida, linhas, ncm) {
+  if (saida.totais.quantidade === undefined || new Set(ncm).size === 1) return null;
+  const codigos = new Set(linhas.map((l) => l.ncm));
+  if (codigos.size === 1 && !codigos.has(undefined)) return null;
+  const onde = `"totais"${saida.outros ? ' e "outros"' : ''}`;
+  return `A quantidade em ${onde} pode somar produtos com unidades estatísticas diferentes (quilograma, tonelada, número de unidades). Não a use como total: filtre por um único NCM. A unidade de cada NCM está em buscar_produto.`;
+}
+
+// Os avisos entram no mesmo campo "aviso" do resumo, dos que mudam a leitura dos números para o de corte.
+/**
+ * @param {readonly LinhaNormalizada[]} linhas
+ * @param {ArgsConsultaBase} args
+ * @param {AtualizacaoBase} atualizacao
+ * @param {readonly string[]} [ncm]
+ * @returns {ResultadoResumo}
+ */
+function resumirComAvisos(linhas, args, atualizacao, ncm = []) {
+  const saida = resumir(linhas, args);
+  const futuro = args.de > atualizacao.ultimo_mes;
+  const avisos = [
+    avisoPeriodo(args, atualizacao.ultimo_mes),
+    linhas.length || futuro ? null : 'A consulta não retornou nenhuma linha. Pode não ter havido movimentação com esses filtros, algum código pode não existir (confira em buscar_produto ou buscar_pais) ou o período pode não ter dados.',
+    avisoUnidades(saida, linhas, ncm),
+    saida.aviso,
+  ].filter(Boolean);
+  if (avisos.length) saida.aviso = avisos.join(' ');
+  return saida;
+}
+
+/**
  * @param {string} a
  * @param {string} b
  * @returns {number}
@@ -343,12 +394,12 @@ const executores = {
   async buscar_produto(bruto, { cliente }) {
     const args = /** @type {ArgsBuscarProduto} */ (bruto);
     const { texto } = args;
-    const limite = completo(args) ? 30 : LIMITE_RESUMO;
+    const limite = completo(args) ? LIMITE_BUSCA : LIMITE_RESUMO;
     const q = encodeURIComponent(texto);
     /** @type {[import('./tipos.js').RespostaListaMdic<ItemNcmMdic>, import('./tipos.js').RespostaListaMdic<ItemShMdic>]} */
     const [ncm, sh] = await Promise.all([
-      /** @type {Promise<import('./tipos.js').RespostaListaMdic<ItemNcmMdic>>} */ (cliente.obter(`/tables/ncm?language=pt&search=${q}&page=1&perPage=30`, { ttl: 7 * 24 * 3600 })),
-      /** @type {Promise<import('./tipos.js').RespostaListaMdic<ItemShMdic>>} */ (cliente.obter(`/tables/hs?language=pt&search=${q}&page=1&perPage=30`, { ttl: 7 * 24 * 3600 })),
+      /** @type {Promise<import('./tipos.js').RespostaListaMdic<ItemNcmMdic>>} */ (cliente.obter(`/tables/ncm?language=pt&search=${q}&page=1&perPage=${LIMITE_BUSCA}`, { ttl: 7 * 24 * 3600 })),
+      /** @type {Promise<import('./tipos.js').RespostaListaMdic<ItemShMdic>>} */ (cliente.obter(`/tables/hs?language=pt&search=${q}&page=1&perPage=${LIMITE_BUSCA}`, { ttl: 7 * 24 * 3600 })),
     ]);
     /** @type {Map<string, string>} */
     const sh4 = new Map();
@@ -358,11 +409,13 @@ const executores = {
       sh4.set(l.headingCode, l.heading);
       sh2.set(l.chapterCode, l.chapter);
     }
-    const cortado = ncm.data.list.length > limite || sh.data.list.length > limite;
+    // A lista nunca passa de uma página; o total vem em count. Sem ele, uma página cheia pode ter sido cortada.
+    const cortado = [ncm.data, sh.data].some(({ list, count }) => list.length > limite || (count === undefined ? list.length >= LIMITE_BUSCA : count > limite));
+    const saidaDoCorte = completo(args) ? 'É o máximo desta busca e pode haver mais: refine o texto.' : 'Refine o texto ou peça detalhe "completo".';
     return {
       ncm: ncm.data.list.slice(0, limite).map((l) => ({ ncm: l.coNcm, descricao: l.noNCM, unidade: l.unit })),
       sh6: sh.data.list.slice(0, limite).map((l) => ({ sh6: l.subHeadingCode, descricao: l.subHeading })),
-      ...(cortado ? { aviso: `Mostrando até ${limite} códigos por nível. Refine o texto ou peça detalhe "completo".` } : {}),
+      ...(cortado ? { aviso: `Mostrando até ${limite} códigos por nível. ${saidaDoCorte}` } : {}),
       sh4: [...sh4].map(([codigo, descricao]) => ({ sh4: codigo, descricao })),
       sh2: [...sh2].map(([codigo, descricao]) => ({ sh2: codigo, descricao })),
       fonte: `${FONTE}, tabelas NCM e SH`,
@@ -429,7 +482,7 @@ const executores = {
     }));
     const observacoes = ['Valores em dólares americanos (US$), sem correção pela inflação.'];
     if (args.uf?.length) observacoes.push('UF do produto: de origem na exportação e de destino na importação.');
-    return { ...resumir(r.data.list.map(normalizarLinha), args), procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) };
+    return { ...resumirComAvisos(r.data.list.map(normalizarLinha), args, atualizacao, args.ncm), procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) };
   },
 
   async consultar_municipios(bruto, { cliente }) {
@@ -488,7 +541,7 @@ const executores = {
       'O município é o do declarante da operação, não necessariamente o do produtor ou do comprador.',
       'Valores em dólares americanos (US$), sem correção pela inflação.',
     ];
-    return { ...resumir(linhas, args), procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) };
+    return { ...resumirComAvisos(linhas, args, atualizacao), procedencia: procedencia({ caminho, corpo, atualizacao, consultadoEm, traducoes, observacoes }, args) };
   },
 };
 

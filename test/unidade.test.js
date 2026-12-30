@@ -687,3 +687,184 @@ test('cliente Comex Stat: envia User-Agent 0.2.0 e ignora cache com data corromp
   falhar = true;
   await assert.rejects(cliente.obter(CAMINHO_COMERCIO), ErroFonte);
 });
+
+// Fonte falsa para os avisos: edição até 2026-10 e as linhas pedidas em cada teste.
+function appComLinhas(lista) {
+  return criarApp({ cliente: { async obter(caminho) {
+    if (caminho.includes('/dates/updated')) return { success: true, data: { updated: '2026-11-06', year: '2026', monthNumber: '10' } };
+    return { success: true, data: { list: lista } };
+  } } });
+}
+
+const UNIDADES_MISTAS = /unidades estatísticas diferentes/;
+const PERIODO_FUTURO = /é futuro/;
+const PERIODO_PARCIAL = /vai além do último mês disponível/;
+const SEM_LINHAS = /não retornou nenhuma linha/;
+const LINHA_FOB = { year: '2026', metricFOB: '10', metricKG: '1' };
+
+test('aviso de unidades: quantidade somada sem NCM único avisa em totais e outros', async () => {
+  const cafe = { year: '2025', coNcm: '09011110', ncm: 'Café em grão', metricFOB: '300', metricStatistic: '40' };
+  const carro = { year: '2025', coNcm: '87032310', ncm: 'Automóvel', metricFOB: '200', metricStatistic: '5' };
+  const metricas = ['fob', 'quantidade'];
+  const consultar = async (lista, args) => (await chamarFerramenta(appComLinhas(lista), 'consultar_comercio', { ...CONSULTA, metricas, ...args })).structuredContent;
+
+  const varios = await consultar([cafe, carro], { ncm: ['09011110', '87032310'], detalhar_por: ['ncm'] });
+  assert.match(varios.aviso, UNIDADES_MISTAS);
+  assert.match(varios.aviso, /"totais"/);
+  assert.doesNotMatch(varios.aviso, /"outros"/, 'sem "outros" na resposta, o aviso não o cita');
+  assert.equal(varios.totais.quantidade, 45, 'o aviso não muda a soma');
+
+  const resumo = await consultar([cafe, carro], { detalhar_por: ['ncm'], limite: 1 });
+  assert.match(resumo.aviso, UNIDADES_MISTAS);
+  assert.match(resumo.aviso, /"totais" e "outros"/);
+  assert.match(resumo.aviso, /Resumo: as 1 maiores categorias/, 'o aviso de resumo continua presente');
+
+  const semNcm = await consultar([{ year: '2025', country: 'China', metricFOB: '1', metricStatistic: '9' }], { sh4: ['0901'], detalhar_por: ['pais'] });
+  assert.match(semNcm.aviso, UNIDADES_MISTAS, 'linha sem NCM não garante unidade única');
+});
+
+test('aviso de unidades: não aparece com NCM único nem sem a métrica quantidade', async () => {
+  const linha = { year: '2025', country: 'China', metricFOB: '1', metricStatistic: '9' };
+  const consultar = async (lista, args) => (await chamarFerramenta(appComLinhas(lista), 'consultar_comercio', { ...CONSULTA, ...args })).structuredContent;
+  assert.equal((await consultar([linha], { ncm: ['09011110', '09011110'], metricas: ['quantidade'], detalhar_por: ['pais'] })).aviso, undefined);
+  const umNcm = [{ year: '2024', coNcm: '09011110', metricStatistic: '9' }, { year: '2025', coNcm: '09011110', metricStatistic: '8' }];
+  assert.equal((await consultar(umNcm, { sh4: ['0901'], metricas: ['quantidade'], detalhar_por: ['ncm'] })).aviso, undefined);
+  assert.equal((await consultar([LINHA_FOB], { sh4: ['0901'] })).aviso, undefined);
+});
+
+for (const ferramenta of ['consultar_comercio', 'consultar_municipios']) {
+  test(`aviso de período em ${ferramenta}: futuro, parcial e dentro do disponível`, async () => {
+    const consultar = async (lista, de, ate) => (await chamarFerramenta(appComLinhas(lista), ferramenta, { fluxo: 'exportacao', de, ate })).structuredContent;
+
+    const futuro = await consultar([], '2026-11', '2027-03');
+    assert.match(futuro.aviso, PERIODO_FUTURO);
+    assert.match(futuro.aviso, /2026-10/);
+    assert.doesNotMatch(futuro.aviso, SEM_LINHAS, 'o período futuro já explica o vazio');
+
+    const parcial = await consultar([LINHA_FOB], '2026-01', '2026-12');
+    assert.match(parcial.aviso, PERIODO_PARCIAL);
+    assert.match(parcial.aviso, /2026-10/);
+    assert.match(parcial.aviso, /2026 está incompleto/);
+    assert.doesNotMatch(parcial.aviso, SEM_LINHAS);
+    assert.equal(parcial.totais.fob_usd, 10);
+
+    assert.equal((await consultar([LINHA_FOB], '2026-01', '2026-10')).aviso, undefined, 'até o último mês, sem aviso');
+  });
+
+  test(`aviso de resultado vazio em ${ferramenta}: explica as causas possíveis`, async () => {
+    const consultar = async (de, ate) => (await chamarFerramenta(appComLinhas([]), ferramenta, { fluxo: 'exportacao', de, ate, sh4: ['9999'] })).structuredContent;
+    const vazio = await consultar('2025-01', '2025-12');
+    assert.equal(vazio.total_linhas, 0);
+    assert.match(vazio.aviso, SEM_LINHAS);
+    assert.match(vazio.aviso, /movimentação/);
+    assert.match(vazio.aviso, /código/);
+    assert.match(vazio.aviso, /período/);
+    assert.doesNotMatch(vazio.aviso, PERIODO_PARCIAL);
+
+    const vazioParcial = await consultar('2026-01', '2026-12');
+    assert.match(vazioParcial.aviso, PERIODO_PARCIAL);
+    assert.match(vazioParcial.aviso, SEM_LINHAS);
+  });
+}
+
+test('aviso de período: com a edição de dezembro, o ano não é dado como incompleto', async () => {
+  const app = criarApp({ cliente: { async obter(caminho) {
+    if (caminho.includes('/dates/updated')) return { success: true, data: { updated: '2027-01-06', year: '2026', monthNumber: '12' } };
+    return { success: true, data: { list: [LINHA_FOB] } };
+  } } });
+  const { aviso } = (await chamarFerramenta(app, 'consultar_comercio', { fluxo: 'exportacao', de: '2026-01', ate: '2027-03' })).structuredContent;
+  assert.match(aviso, PERIODO_PARCIAL);
+  assert.doesNotMatch(aviso, /incompleto/);
+});
+
+// Imita as tabelas do MDIC: no máximo perPage itens na lista e o total de resultados em count.
+function appProdutos({ ncm, sh, comTotal = true }) {
+  const chamadas = [];
+  const app = criarApp({ cliente: { async obter(caminho) {
+    chamadas.push(caminho);
+    const url = new URL(caminho, 'https://exemplo.test');
+    const total = url.pathname === '/tables/ncm' ? ncm : sh;
+    const list = Array.from({ length: Math.min(total, Number(url.searchParams.get('perPage'))) }, (_, i) => {
+      const n = String(i).padStart(2, '0');
+      return url.pathname === '/tables/ncm'
+        ? { coNcm: `090111${n}`, noNCM: `Café ${n}`, unit: 'QUILOGRAMA LIQUIDO' }
+        : { subHeadingCode: `0901${n}`, subHeading: `Café ${n}`, headingCode: '0901', heading: 'Café', chapterCode: '09', chapter: 'Café, chá, mate e especiarias' };
+    });
+    return { success: true, data: { list, ...(comTotal ? { count: total } : {}) } };
+  } } });
+  return { chamadas, buscar: async (args) => (await chamarFerramenta(app, 'buscar_produto', { texto: 'café', ...args })).structuredContent };
+}
+
+test('buscar_produto: resumo mostra até 10 por nível, normaliza os campos e sugere o completo', async () => {
+  const { chamadas, buscar } = appProdutos({ ncm: 12, sh: 3 });
+  const r = await buscar();
+  assert.equal(r.ncm.length, 10);
+  assert.deepEqual(r.ncm[0], { ncm: '09011100', descricao: 'Café 00', unidade: 'QUILOGRAMA LIQUIDO' });
+  assert.equal(r.sh6.length, 3);
+  assert.deepEqual(r.sh6[0], { sh6: '090100', descricao: 'Café 00' });
+  assert.deepEqual(r.sh4, [{ sh4: '0901', descricao: 'Café' }], 'SH4 repetido aparece uma vez');
+  assert.deepEqual(r.sh2, [{ sh2: '09', descricao: 'Café, chá, mate e especiarias' }]);
+  assert.match(r.aviso, /até 10 códigos.*peça detalhe "completo"/);
+  assert.ok(chamadas.every((c) => c.includes(`search=${encodeURIComponent('café')}`)));
+  assert.equal((await appProdutos({ ncm: 10, sh: 10 }).buscar()).aviso, undefined, 'exatamente 10 não é corte');
+});
+
+test('buscar_produto: completo sem corte traz tudo e não avisa', async () => {
+  const r = await appProdutos({ ncm: 30, sh: 12 }).buscar({ detalhe: 'completo' });
+  assert.equal(r.ncm.length, 30);
+  assert.equal(r.sh6.length, 12);
+  assert.equal(r.aviso, undefined, 'exatamente 30 não é corte');
+});
+
+test('buscar_produto: completo avisa o corte em 30 sem sugerir o próprio completo', async () => {
+  for (const totais of [{ ncm: 31, sh: 3 }, { ncm: 3, sh: 2612 }, { ncm: 45, sh: 45, comTotal: false }]) {
+    const r = await appProdutos(totais).buscar({ detalhe: 'completo' });
+    assert.ok(r.ncm.length <= 30 && r.sh6.length <= 30);
+    assert.match(r.aviso ?? '', /até 30 códigos/, JSON.stringify(totais));
+    assert.match(r.aviso, /[Rr]efine o texto/);
+    assert.doesNotMatch(r.aviso, /completo/);
+  }
+});
+
+test('buscar_pais: devolve os países da fonte e filtra blocos sem depender de acento ou caixa', async () => {
+  const chamadas = [];
+  const app = criarApp({ cliente: { async obter(caminho) {
+    chamadas.push(caminho);
+    if (caminho.startsWith('/tables/countries')) return { success: true, data: { list: [{ id: '399', text: 'Japão' }], count: 1 } };
+    return { success: true, data: { list: [{ id: '105', text: 'América Central e Caribe' }, { id: '107', text: 'América do Norte' }, { id: '111', text: 'Mercosul' }] } };
+  } } });
+  const buscar = async (texto) => (await chamarFerramenta(app, 'buscar_pais', { texto })).structuredContent;
+  const america = [{ bloco: '105', nome: 'América Central e Caribe' }, { bloco: '107', nome: 'América do Norte' }];
+  for (const texto of ['america', 'América', 'AMÉRICA']) assert.deepEqual((await buscar(texto)).blocos, america, texto);
+  const r = await buscar('Japão');
+  assert.deepEqual(r.paises, [{ pais: '399', nome: 'Japão' }]);
+  assert.deepEqual(r.blocos, []);
+  assert.ok(chamadas.includes(`/tables/countries?language=pt&search=${encodeURIComponent('Japão')}`), 'o texto vai codificado para a fonte');
+});
+
+test('cache: a chave ignora ordem e repetição em todos os filtros, mas separa consultas diferentes', async (t) => {
+  const respostas = clienteFalso();
+  let consultas = 0;
+  const { cliente } = ambienteCache(t, async (url) => {
+    const caminho = new URL(url).pathname;
+    if (caminho === '/general') consultas += 1;
+    return Response.json(await respostas.obter(caminho));
+  });
+  const app = criarApp({ cliente });
+  const listas = {
+    ncm: ['09011110', '09012100'], sh6: ['090111', '090121'], sh4: ['0901', '2601'], sh2: ['09', '26'],
+    pais: ['160', '249'], bloco: ['105', '111'], uf: ['MG', 'SP'], via: ['01', '04'],
+    detalhar_por: ['pais', 'uf'], metricas: ['fob', 'kg'],
+  };
+  await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, ...listas });
+  assert.equal(consultas, 1);
+  for (const [campo, [a, b]] of Object.entries(listas)) {
+    await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, ...listas, [campo]: [b, a, b] });
+    assert.equal(consultas, 1, `${campo}: ordem e repetição reaproveitam a cópia`);
+  }
+  let esperadas = 1;
+  for (const [campo, [a]] of Object.entries(listas)) {
+    await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, ...listas, [campo]: [a] });
+    assert.equal(consultas, ++esperadas, `${campo}: valores diferentes não compartilham a cópia`);
+  }
+});
