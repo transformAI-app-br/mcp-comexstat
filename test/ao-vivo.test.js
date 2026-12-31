@@ -52,3 +52,16 @@ test('município de SP pelo código IBGE (o Comex Stat usa outro prefixo)', asyn
   assert.match(s.procedencia.traducoes[0].para, /city 3450308/);
   console.log('São Paulo 2025: US$', Math.round(s.totais.fob_usd / 1e6), 'milhões');
 });
+
+test('país com 2 dígitos e bloco com zero à esquerda chegam ao MDIC no formato que ele reconhece', async () => {
+  const periodo = { fluxo: 'exportacao', de: '2025-01', ate: '2025-12' };
+  const pais = await chamar('consultar_comercio', { ...periodo, pais: ['23'], detalhar_por: ['pais'] });
+  assert.deepEqual(pais.linhas.map((l) => l.pais), ['Alemanha']);
+  assert.ok(pais.totais.fob_usd > 0);
+  assert.match(pais.procedencia.traducoes[0].para, /country 023/);
+  const bloco = await chamar('consultar_comercio', { ...periodo, bloco: ['048'], detalhar_por: ['bloco'] });
+  assert.deepEqual(bloco.linhas.map((l) => l.bloco), ['América do Sul']);
+  assert.ok(bloco.totais.fob_usd > 0);
+  assert.match(bloco.procedencia.traducoes[0].para, /economicBlock 48/);
+  console.log('Alemanha 2025: US$', Math.round(pais.totais.fob_usd / 1e6), 'milhões; América do Sul 2025: US$', Math.round(bloco.totais.fob_usd / 1e6), 'milhões');
+});

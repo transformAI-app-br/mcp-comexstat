@@ -5,6 +5,8 @@ import { criarApp } from '../src/index.js';
 import { criarCliente, ErroFonte } from '../src/comexstat.js';
 import { ErroEntrada, municipioComexParaIbge, municipioIbgeParaComex, ufParaComex } from '../src/codigos.js';
 import { validar } from '../src/validacao.js';
+import * as validacao from '../src/validacao.js';
+import ferramentas from '../ferramentas.json' with { type: 'json' };
 
 function clienteFalso() {
   const chamadas = [];
@@ -686,4 +688,106 @@ test('cliente Comex Stat: envia User-Agent 0.2.0 e ignora cache com data corromp
   entradas.set(chave, Response.json({ data: 'corrompida' }, { headers: { 'X-Comexstat-Armazenada-Em': 'data-invalida' } }));
   falhar = true;
   await assert.rejects(cliente.obter(CAMINHO_COMERCIO), ErroFonte);
+});
+
+// #1892: o MDIC só reconhece país com 3 dígitos e bloco sem zero à esquerda; fora disso devolve vazio sem erro.
+const CASOS_CODIGO = [
+  { ferramenta: 'consultar_comercio', rota: '/general', campo: 'pais', filtro: 'country', curto: '23', certo: '023', para: 'country 023 (zero à esquerda)' },
+  { ferramenta: 'consultar_municipios', rota: '/cities', campo: 'pais', filtro: 'country', curto: '23', certo: '023', para: 'country 023 (zero à esquerda)' },
+  { ferramenta: 'consultar_comercio', rota: '/general', campo: 'bloco', filtro: 'economicBlock', curto: '048', certo: '48', para: 'economicBlock 48 (sem zero à esquerda)' },
+];
+for (const { ferramenta, rota, campo, filtro, curto, certo, para } of CASOS_CODIGO) {
+  for (const codigos of [[curto], [curto, certo], [curto, curto]]) {
+    test(`#1892 ${ferramenta}: ${campo} ${JSON.stringify(codigos)} vai ao MDIC como ["${certo}"], com uma tradução e a mesma chave de cache`, async (t) => {
+      const respostas = clienteFalso();
+      const corpos = [];
+      const { cliente, avancar } = ambienteCache(t, async (url, init) => {
+        const caminho = new URL(url).pathname;
+        if (caminho === rota) corpos.push(JSON.parse(init.body));
+        return Response.json(await respostas.obter(caminho));
+      });
+      const app = criarApp({ cliente });
+      const ajustado = (await chamarFerramenta(app, ferramenta, { ...CONSULTA, [campo]: codigos })).structuredContent;
+      assert.deepEqual(corpos.map((c) => c.filters), [[{ filter: filtro, values: [certo] }]]);
+      assert.deepEqual(ajustado.procedencia.traducoes, [{ campo, de: curto, para }]);
+
+      avancar(10 * 60_000);
+      const direto = (await chamarFerramenta(app, ferramenta, { ...CONSULTA, [campo]: [certo] })).structuredContent;
+      assert.equal(corpos.length, 1, 'a segunda consulta sai do cache');
+      assert.equal(direto.procedencia.consultado_em, ajustado.procedencia.consultado_em);
+      assert.equal(direto.procedencia.traducoes, undefined, 'código já correto não gera tradução');
+    });
+  }
+}
+
+test('#1892 bloco: só os zeros à esquerda saem, e "000" não vira texto vazio', async () => {
+  const cliente = clienteFalso();
+  await chamarFerramenta(criarApp({ cliente }), 'consultar_comercio', { ...CONSULTA, bloco: ['105', '010', '000'] });
+  const { corpo } = cliente.chamadas.find((c) => c.caminho.startsWith('/general?'));
+  assert.deepEqual(corpo.filters, [{ filter: 'economicBlock', values: ['105', '10', '0'] }]);
+});
+
+test('#1892 guarda: validar() confere tudo o que o inputSchema das 5 ferramentas promete', () => {
+  assert.equal(ferramentas.length, 5);
+  for (const { name, inputSchema } of ferramentas) {
+    assert.deepEqual(validacao.verificarEsquemaEntrada(inputSchema, name), []);
+  }
+});
+
+test('#1892 guarda: acusa palavra-chave, tipo e additionalProperties sem suporte', () => {
+  const casos = [
+    [{ type: 'array', uniqueItems: true }, 'x: palavra-chave sem suporte: uniqueItems'],
+    [{ type: 'string', format: 'date' }, 'x: palavra-chave sem suporte: format'],
+    [{ type: 'integer', exclusiveMinimum: 0 }, 'x: palavra-chave sem suporte: exclusiveMinimum'],
+    // Existe em texto, mas validar() a ignora em inteiro.
+    [{ type: 'integer', enum: [1, 2] }, 'x: palavra-chave sem suporte: enum'],
+    [{ type: ['string', 'null'] }, 'x: type sem suporte: ["string","null"]'],
+    [{ type: 'null' }, 'x: type sem suporte: "null"'],
+    [{ description: 'sem tipo' }, 'x: type ausente'],
+    [{ type: 'object', additionalProperties: { type: 'string' } }, 'x: additionalProperties só tem suporte como false'],
+    [{ type: 'object', additionalProperties: true }, 'x: additionalProperties só tem suporte como false'],
+    [{ type: 'object', properties: { a: { type: 'array', items: { type: 'string', format: 'date' } } } }, 'x.a[]: palavra-chave sem suporte: format'],
+  ];
+  for (const [esquema, desvio] of casos) assert.deepEqual(validacao.verificarEsquemaEntrada(esquema, 'x'), [desvio]);
+
+  const comDesvio = structuredClone(ferramentas.find((f) => f.name === 'consultar_comercio').inputSchema);
+  comDesvio.properties.metricas.uniqueItems = true;
+  assert.deepEqual(validacao.verificarEsquemaEntrada(comDesvio, 'x'), ['x.metricas: palavra-chave sem suporte: uniqueItems']);
+});
+
+test('#1892 guarda: cada palavra-chave declarada como suportada é mesmo conferida por validar()', () => {
+  const violacoes = {
+    type: [{ type: 'string' }, 1],
+    properties: [{ type: 'object', properties: { a: { type: 'string' } } }, { a: 1 }],
+    required: [{ type: 'object', required: ['a'] }, {}],
+    additionalProperties: [{ type: 'object', additionalProperties: false }, { a: 1 }],
+    items: [{ type: 'array', items: { type: 'string' } }, [1]],
+    minItems: [{ type: 'array', minItems: 1 }, []],
+    maxItems: [{ type: 'array', maxItems: 1 }, [1, 2]],
+    enum: [{ type: 'string', enum: ['a'] }, 'b'],
+    pattern: [{ type: 'string', pattern: '^a$' }, 'b'],
+    minLength: [{ type: 'string', minLength: 2 }, 'a'],
+    maxLength: [{ type: 'string', maxLength: 1 }, 'ab'],
+    minimum: [{ type: 'integer', minimum: 1 }, 0],
+    maximum: [{ type: 'number', maximum: 1 }, 2],
+  };
+  assert.deepEqual(new Set([...Object.keys(violacoes), 'description', 'title']), validacao.PALAVRAS_ENTRADA);
+  for (const [palavra, [esquema, valor]] of Object.entries(violacoes)) {
+    assert.deepEqual(validacao.verificarEsquemaEntrada(esquema), [], palavra);
+    assert.throws(() => validar(esquema, valor), ErroEntrada, palavra);
+  }
+  for (const type of validacao.TIPOS_ENTRADA) assert.throws(() => validar({ type }, Symbol('nenhum tipo')), ErroEntrada, type);
+});
+
+test('#1892 limite: true é recusado no MCP e na REST, sem consultar a fonte', async () => {
+  const cliente = clienteFalso();
+  const app = criarApp({ cliente });
+  const r = await chamarFerramenta(app, 'consultar_comercio', { ...CONSULTA, limite: true });
+  assert.equal(r.isError, true);
+  assert.match(r.content[0].text, /número inteiro/);
+  const rest = await app.fetch(new Request('https://transformai.app.br/api/v1/comexstat/municipios', {
+    method: 'POST', body: JSON.stringify({ ...CONSULTA, limite: true }),
+  }));
+  assert.equal(rest.status, 400);
+  assert.equal(cliente.chamadas.length, 0);
 });

@@ -64,3 +64,48 @@ export function validar(esquema, valor, caminho = 'entrada') {
   }
   return valor;
 }
+
+// O que validar() confere em cada tipo. Ao ensinar uma palavra-chave nova a validar(), inclua-a aqui.
+/** @type {Record<string, readonly string[]>} */
+const PALAVRAS_POR_TIPO = {
+  object: ['properties', 'required', 'additionalProperties'],
+  array: ['items', 'minItems', 'maxItems'],
+  string: ['enum', 'pattern', 'minLength', 'maxLength'],
+  boolean: [],
+  integer: ['minimum', 'maximum'],
+  number: ['minimum', 'maximum'],
+};
+const PALAVRAS_COMUNS = ['type', 'description', 'title'];
+
+/** @type {ReadonlySet<string>} */
+export const TIPOS_ENTRADA = new Set(Object.keys(PALAVRAS_POR_TIPO));
+/** @type {ReadonlySet<string>} */
+export const PALAVRAS_ENTRADA = new Set([...PALAVRAS_COMUNS, ...Object.values(PALAVRAS_POR_TIPO).flat()]);
+
+/**
+ * Lista o que o esquema de entrada promete e validar() ignoraria. Lista vazia: tudo é conferido.
+ * @param {EsquemaJson} esquema
+ * @param {string} [caminho]
+ * @returns {string[]}
+ */
+export function verificarEsquemaEntrada(esquema, caminho = 'entrada') {
+  /** @type {string[]} */
+  const desvios = [];
+  const { type: tipo } = esquema;
+  const tipoValido = typeof tipo === 'string' && TIPOS_ENTRADA.has(tipo);
+  if (tipo === undefined) desvios.push(`${caminho}: type ausente`);
+  else if (!tipoValido) desvios.push(`${caminho}: type sem suporte: ${JSON.stringify(tipo)}`);
+
+  const doTipo = tipoValido ? PALAVRAS_POR_TIPO[tipo] ?? [] : [...PALAVRAS_ENTRADA];
+  for (const palavra of Object.keys(esquema)) {
+    if (!PALAVRAS_COMUNS.includes(palavra) && !doTipo.includes(palavra)) desvios.push(`${caminho}: palavra-chave sem suporte: ${palavra}`);
+  }
+  if (esquema.additionalProperties !== undefined && esquema.additionalProperties !== false) {
+    desvios.push(`${caminho}: additionalProperties só tem suporte como false`);
+  }
+  for (const [campo, sub] of Object.entries(esquema.properties ?? {})) {
+    if (sub !== undefined) desvios.push(...verificarEsquemaEntrada(sub, `${caminho}.${campo}`));
+  }
+  if (esquema.items) desvios.push(...verificarEsquemaEntrada(esquema.items, `${caminho}[]`));
+  return desvios;
+}

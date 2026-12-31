@@ -324,6 +324,35 @@ function filtrosUf(siglas, traducoes) {
   });
 }
 
+// O MDIC compara o código como texto e devolve lista vazia, sem erro, quando o formato não bate.
+/**
+ * País: sempre 3 dígitos na fonte ("23" vira "023").
+ * @param {readonly string[]} codigos
+ * @param {TraducaoProcedencia[]} traducoes
+ * @returns {string[]}
+ */
+function filtrosPais(codigos, traducoes) {
+  return listaUnica(listaUnica(codigos).map((original) => {
+    const normalizado = original.padStart(3, '0');
+    if (original !== normalizado) traducoes.push({ campo: 'pais', de: original, para: `country ${normalizado} (zero à esquerda)` });
+    return normalizado;
+  }));
+}
+
+/**
+ * Bloco: nunca tem zero à esquerda na fonte ("048" vira "48").
+ * @param {readonly string[]} codigos
+ * @param {TraducaoProcedencia[]} traducoes
+ * @returns {string[]}
+ */
+function filtrosBloco(codigos, traducoes) {
+  return listaUnica(listaUnica(codigos).map((original) => {
+    const normalizado = original.replace(/^0+(?=\d)/, '');
+    if (original !== normalizado) traducoes.push({ campo: 'bloco', de: original, para: `economicBlock ${normalizado} (sem zero à esquerda)` });
+    return normalizado;
+  }));
+}
+
 /**
  * @param {ClienteComexstat} cliente
  * @returns {Promise<Map<string, string>>}
@@ -404,8 +433,8 @@ const executores = {
     adiciona('subHeading', args.sh6);
     adiciona('heading', args.sh4);
     adiciona('chapter', args.sh2);
-    adiciona('country', args.pais);
-    adiciona('economicBlock', args.bloco);
+    if (args.pais?.length) adiciona('country', filtrosPais(args.pais, traducoes));
+    if (args.bloco?.length) adiciona('economicBlock', filtrosBloco(args.bloco, traducoes));
     if (args.uf?.length) adiciona('state', filtrosUf(args.uf, traducoes));
     adiciona('via', args.via);
 
@@ -456,7 +485,7 @@ const executores = {
     if (args.uf?.length) adiciona('state', filtrosUf(args.uf, traducoes));
     adiciona('heading', args.sh4);
     adiciona('chapter', args.sh2);
-    adiciona('country', args.pais);
+    if (args.pais?.length) adiciona('country', filtrosPais(args.pais, traducoes));
 
     /** @type {CorpoConsultaMdic} */
     const corpo = {
