@@ -744,11 +744,11 @@ test('#1892 guarda: acusa palavra-chave, tipo e additionalProperties sem suporte
     [{ type: ['string', 'null'] }, 'x: type sem suporte: ["string","null"]'],
     [{ type: 'null' }, 'x: type sem suporte: "null"'],
     [{ description: 'sem tipo' }, 'x: type ausente'],
-    [{ type: 'object', additionalProperties: { type: 'string' } }, 'x: additionalProperties só tem suporte como false'],
-    [{ type: 'object', additionalProperties: true }, 'x: additionalProperties só tem suporte como false'],
+    [{ type: 'object', additionalProperties: { type: 'string' } }, 'x: additionalProperties só tem suporte como true ou false'],
     [{ type: 'object', properties: { a: { type: 'array', items: { type: 'string', format: 'date' } } } }, 'x.a[]: palavra-chave sem suporte: format'],
   ];
   for (const [esquema, desvio] of casos) assert.deepEqual(validacao.verificarEsquemaEntrada(esquema, 'x'), [desvio]);
+  for (const additionalProperties of [true, false]) assert.deepEqual(validacao.verificarEsquemaEntrada({ type: 'object', additionalProperties }, 'x'), []);
 
   const comDesvio = structuredClone(ferramentas.find((f) => f.name === 'consultar_comercio').inputSchema);
   comDesvio.properties.metricas.uniqueItems = true;

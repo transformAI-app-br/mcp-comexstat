@@ -100,8 +100,8 @@ export function verificarEsquemaEntrada(esquema, caminho = 'entrada') {
   for (const palavra of Object.keys(esquema)) {
     if (!PALAVRAS_COMUNS.includes(palavra) && !doTipo.includes(palavra)) desvios.push(`${caminho}: palavra-chave sem suporte: ${palavra}`);
   }
-  if (esquema.additionalProperties !== undefined && esquema.additionalProperties !== false) {
-    desvios.push(`${caminho}: additionalProperties só tem suporte como false`);
+  if (esquema.additionalProperties !== undefined && typeof esquema.additionalProperties !== 'boolean') {
+    desvios.push(`${caminho}: additionalProperties só tem suporte como true ou false`);
   }
   for (const [campo, sub] of Object.entries(esquema.properties ?? {})) {
     if (sub !== undefined) desvios.push(...verificarEsquemaEntrada(sub, `${caminho}.${campo}`));
